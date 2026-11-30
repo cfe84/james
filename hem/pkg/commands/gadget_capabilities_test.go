@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -177,7 +178,7 @@ func TestGadgetCapabilitiesCommandForwarding(t *testing.T) {
 	published := artifact.Metadata{ID: "artifact-id", Name: "report.md", Size: 6}
 	staged := make(chan artifact.CopyChunk, 1)
 	original := envelope.GadgetCapabilities{Memory: false, Subagents: true, Agents: true, Traits: true, Scheduling: false}
-	serve := func(in, out *os.File) {
+	serve := func(host string, in, out *os.File) {
 		source := map[string]interface{}{
 			"session_id": "source", "name": "source", "agent": "copilot",
 			"path": ".", "yolo": true, "gadget_capabilities": original,
@@ -193,6 +194,12 @@ func TestGadgetCapabilitiesCommandForwarding(t *testing.T) {
 			}
 			data := interface{}(map[string]interface{}{})
 			switch command.Method {
+			case "check_agents":
+				data = envelope.CheckAgentsResponse{Agents: []envelope.AgentAvailability{
+					{Name: "opencode", Found: host != "empty"},
+					{Name: "claude", Found: host == "mp" || host == "claude-host"},
+					{Name: "copilot", Found: host == "mp"},
+				}}
 			case "get_session":
 				data = source
 			case "update_session":
@@ -250,7 +257,7 @@ func TestGadgetCapabilitiesCommandForwarding(t *testing.T) {
 		}
 		in, out := openFIFO("in"), openFIFO("out")
 		t.Cleanup(func() { _, _ = in.WriteString("\n") })
-		go serve(in, out)
+		go serve(name, in, out)
 		if err := e.store.AddMoneypenny(&store.Moneypenny{Name: name, Enabled: true, TransportType: store.TransportFIFO, FIFOIn: in.Name(), FIFOOut: out.Name()}); err != nil {
 			t.Fatal(err)
 		}
@@ -302,7 +309,7 @@ func TestGadgetCapabilitiesCommandForwarding(t *testing.T) {
 	if err := json.Unmarshal(raw, &child); err != nil {
 		t.Fatal(err)
 	}
-	if child.Yolo || child.CompactionMode != "custom" || child.CompactionThresholdTokens == nil || *child.CompactionThresholdTokens != 123456 ||
+	if child.Agent != "copilot" || child.Yolo || child.CompactionMode != "custom" || child.CompactionThresholdTokens == nil || *child.CompactionThresholdTokens != 123456 ||
 		child.Environment["SETTING"] != "value" || !strings.Contains(child.SystemPrompt, "Your name is Child") {
 		t.Fatalf("shared wizard options were not forwarded: %s", raw)
 	}
@@ -369,6 +376,28 @@ func TestGadgetCapabilitiesCommandForwarding(t *testing.T) {
 	}
 
 	addMoneypenny("other")
+	t.Run("automatic agent selection uses the destination", func(t *testing.T) {
+		addMoneypenny("claude-host")
+		addMoneypenny("empty")
+		for _, tc := range []struct {
+			host, agent string
+		}{{"claude-host", "claude"}, {"other", "opencode"}, {"empty", ""}} {
+			resp := e.CreateSession([]string{"-m", tc.host, "--async", "hello"})
+			if tc.agent == "" {
+				if resp.Status != protocol.StatusError || !strings.Contains(resp.Message, "no supported agent installed") {
+					t.Fatalf("%s: expected missing-agent error, got %+v", tc.host, resp)
+				}
+				continue
+			}
+			if resp.Status != protocol.StatusOK {
+				t.Fatalf("%s: create failed: %s", tc.host, resp.Message)
+			}
+			<-writes
+			if got := string((<-creates)["agent"]); got != strconv.Quote(tc.agent) {
+				t.Fatalf("%s: selected agent %s, want %s", tc.host, got, tc.agent)
+			}
+		}
+	})
 	check(e.CopySession([]string{"source", "--async", "-m", "other", "--copy-history"}), updated)
 	remote := <-creates
 	if string(remote["imported_history"]) != exportedHistory || string(remote["imported_memory"]) != exportedMemory ||

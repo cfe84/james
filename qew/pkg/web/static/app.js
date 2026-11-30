@@ -263,6 +263,7 @@
   // effortOptions mirrors hem's effortOptions(): the valid --effort values for
   // an agent, with a leading "" entry meaning "no override / default".
   function effortOptions(agent) {
+    if (!agent) return [''];
     if (agent === 'copilot') return ['', 'none', 'low', 'medium', 'high', 'xhigh', 'max'];
     if (agent === 'opencode') return ['', 'minimal', 'low', 'medium', 'high', 'max'];
     return ['', 'low', 'medium', 'high'];
@@ -2894,10 +2895,10 @@
       projectOpts += `<option value="${escapeAttr(srcProject)}" selected>${escapeHtml(srcProject)}</option>`;
     }
 
-    const srcAgent = copy ? (src.agent || 'copilot') : 'copilot';
-    const agents = ['copilot', 'claude', 'opencode'];
+    const srcAgent = copy ? (src.agent || 'copilot') : '';
+    const agents = copy ? ['copilot', 'claude', 'opencode'] : ['', 'copilot', 'claude', 'opencode'];
     if (!agents.includes(srcAgent)) agents.push(srcAgent);
-    const agentOpts = agents.map(a => `<option value="${escapeAttr(a)}"${a === srcAgent ? ' selected' : ''}>${escapeHtml(a)}</option>`).join('');
+    const agentOpts = agents.map(a => `<option value="${escapeAttr(a)}"${a === srcAgent ? ' selected' : ''}>${escapeHtml(a || 'Auto (use defaults)')}</option>`).join('');
 
     const defName = copy ? ('Copy of ' + (src.name || '')) : '';
     const sourceCompactionMode = (copy && src.compaction_mode) || 'agent';
@@ -3020,6 +3021,10 @@
     syncWizardThresholdDefault();
     const modelSel = document.getElementById('wiz-model');
     if (modelSel) {
+      if (!agent) {
+        modelSel.innerHTML = modelOptionsHtml([], '');
+        return;
+      }
       const cur = modelSel.value;
       modelSel.innerHTML = '<option value="">(loading…)</option>';
       let models = [];
@@ -6616,7 +6621,7 @@
         <div class="dir-browser" id="proj-dirs"></div>
       </div>
       <label for="proj-agent">Agent</label>
-      <input id="proj-agent" type="text" value="claude" placeholder="claude">
+      <input id="proj-agent" type="text" placeholder="Auto (use defaults)">
       <label for="proj-sysprompt">System Prompt</label>
       <textarea id="proj-sysprompt" rows="2" placeholder="(optional)"></textarea>
       <div class="modal-actions">
@@ -6778,7 +6783,7 @@
       const mp = document.getElementById('eproj-mp').value;
       if (proj && mp !== proj.moneypenny) args.push('-m', mp);
       const agent = document.getElementById('eproj-agent').value.trim();
-      if (proj && agent !== proj.agent) args.push('--agent', agent);
+      if (proj && agent !== proj.agent) args.push('--agent=' + agent);
       const path = document.getElementById('eproj-path').value.trim();
       if (proj && path !== proj.paths) args.push('--path', path);
 

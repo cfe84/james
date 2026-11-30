@@ -150,6 +150,8 @@ func TestGadgetRoutingCreateAndMessage(t *testing.T) {
 			status := envelope.StatusSuccess
 			errorCode := ""
 			switch command.Method {
+			case "check_agents":
+				data = envelope.CheckAgentsResponse{Agents: []envelope.AgentAvailability{{Name: "copilot", Found: true}}}
 			case "query_conversation":
 				writes <- command
 				data = envelope.ConversationPage{SessionID: "conversation-peer", Turns: []envelope.ConversationMatch{}, NextCursor: host}

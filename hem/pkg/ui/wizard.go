@@ -148,10 +148,10 @@ func newWizardModel(c *client) wizardModel {
 			{label: "Name", flag: "--name", value: ""},
 			{label: "Nick", flag: "--nick", value: ""},
 			{label: "Project", flag: "--project", value: ""},
-			{label: "Agent", flag: "--agent", value: "copilot", options: []string{"", "claude", "copilot", "opencode"}},
+			{label: "Agent", flag: "--agent", options: []string{"", "copilot", "claude", "opencode"}},
 			{label: "Model", flag: "--model", value: "", options: []string{""}},
-			{label: "Effort", flag: "--effort", value: "", options: effortOptions("copilot")},
-			{label: "Context", flag: "--context", value: "", options: contextTierOptions()},
+			{label: "Effort", flag: "--effort", options: effortOptions("")},
+			{label: "Context", flag: "--context", options: []string{""}},
 			{label: "System Prompt", flag: "--system-prompt", value: "", input: &spInput},
 			{label: "Environment (NAME=VALUE per line)", flag: "--env", value: ""},
 			{label: "Ponsonby stores (names/IDs; none opts out; :read is read-only)", flag: "--ponsonbies", value: ""},
@@ -172,7 +172,7 @@ func newProjectWizardModel(c *client) wizardModel {
 		fields: []formField{
 			{label: "Name", flag: "--name", value: ""},
 			{label: "Category", flag: "--category", value: ""},
-			{label: "Agent", flag: "--agent", value: "copilot", options: []string{"", "claude", "copilot", "opencode"}},
+			{label: "Agent", flag: "--agent", options: []string{"", "copilot", "claude", "opencode"}},
 			{label: "System Prompt", flag: "--system-prompt", value: ""},
 		},
 	}
@@ -489,6 +489,10 @@ func (m wizardModel) Update(msg tea.Msg) (wizardModel, tea.Cmd) {
 				if src.Agent != "" {
 					m.fields[i].value = src.Agent
 					m.fields[i].cursorPos = len(src.Agent)
+					m.fields[i].options = m.fields[i].options[1:]
+					if !slices.Contains(m.fields[i].options, src.Agent) {
+						m.fields[i].options = append(m.fields[i].options, src.Agent)
+					}
 				}
 			case "--model":
 				if src.Model != "" {
@@ -678,11 +682,7 @@ func (m wizardModel) Update(msg tea.Msg) (wizardModel, tea.Cmd) {
 		// Update the Model field options if agent still matches.
 		for i := range m.fields {
 			if m.fields[i].flag == "--model" {
-				agentVal := m.currentAgent()
-				if agentVal == "" {
-					agentVal = "copilot"
-				}
-				if agentVal == msg.agent {
+				if m.currentAgent() == msg.agent {
 					m.fields[i].options = msg.models
 					// Reset model value if it's not in the new options.
 					found := false
@@ -1048,11 +1048,7 @@ func (m wizardModel) updateFormStep(msg tea.KeyMsg) (wizardModel, tea.Cmd) {
 	}
 
 	// Detect agent change and reload models.
-	agent := m.currentAgent()
-	if agent == "" {
-		agent = "copilot"
-	}
-	if agent != m.lastAgent {
+	if m.currentAgent() != m.lastAgent {
 		return m, m.loadModelsIfNeeded()
 	}
 	return m, nil
@@ -1072,6 +1068,8 @@ func (m wizardModel) currentAgent() string {
 // Includes a leading "" entry for "no override / default".
 func effortOptions(agent string) []string {
 	switch agent {
+	case "":
+		return []string{""}
 	case "copilot":
 		return []string{"", "none", "low", "medium", "high", "xhigh", "max"}
 	case "opencode":
@@ -1103,9 +1101,6 @@ func contextTierLabel(v string) string {
 // applyEffortOptions sets the Effort field's options based on the current
 // agent and clears the current value if it's no longer valid.
 func (m *wizardModel) applyEffortOptions(agent string) {
-	if agent == "" {
-		agent = "copilot"
-	}
 	opts := effortOptions(agent)
 	for i := range m.fields {
 		if m.fields[i].flag == "--effort" {
@@ -1130,9 +1125,6 @@ func (m *wizardModel) applyEffortOptions(agent string) {
 // applyContextTierOptions sets the Context field's options based on the current
 // agent. Context tier is copilot-only; other agents get a no-op default option.
 func (m *wizardModel) applyContextTierOptions(agent string) {
-	if agent == "" {
-		agent = "copilot"
-	}
 	var opts []string
 	if agent == "copilot" {
 		opts = contextTierOptions()
@@ -1161,15 +1153,23 @@ func (m *wizardModel) applyContextTierOptions(agent string) {
 // using the cache if available.
 func (m *wizardModel) loadModelsIfNeeded() tea.Cmd {
 	agent := m.currentAgent()
-	if agent == "" {
-		agent = "copilot"
-	}
 	m.lastAgent = agent
 
 	// Effort options vary by agent — refresh on every agent change.
 	m.applyEffortOptions(agent)
 	// Context tier is copilot-only — refresh on every agent change.
 	m.applyContextTierOptions(agent)
+
+	if agent == "" {
+		for i := range m.fields {
+			if m.fields[i].flag == "--model" {
+				m.fields[i].value = ""
+				m.fields[i].options = []string{""}
+				break
+			}
+		}
+		return nil
+	}
 
 	if m.modelCache != nil {
 		if cached, ok := m.modelCache[agent]; ok {
@@ -1451,14 +1451,17 @@ func (m wizardModel) viewFormStep() string {
 			continue
 		}
 		label := lStyle.Render(truncateDisplay(f.label+":", labelW))
+		optionDisplay := f.value
+		if optionDisplay == "" {
+			optionDisplay = "(none)"
+			if f.flag == "--agent" {
+				optionDisplay = "(auto)"
+			}
+		}
 		var value string
 		if rowIndex == visibleCursor {
 			if f.options != nil {
-				display := f.value
-				if display == "" {
-					display = "(none)"
-				}
-				value = fieldActiveStyle.Render("◀ " + display + " ▶")
+				value = fieldActiveStyle.Render("◀ " + optionDisplay + " ▶")
 			} else if f.isBool {
 				if f.value == "true" {
 					value = fieldActiveStyle.Render("[x] " + f.value)
@@ -1491,11 +1494,7 @@ func (m wizardModel) viewFormStep() string {
 			}
 		} else {
 			if f.options != nil {
-				if f.value == "" {
-					value = fieldInactiveStyle.Render("(none)")
-				} else {
-					value = fieldInactiveStyle.Render(f.value)
-				}
+				value = fieldInactiveStyle.Render(optionDisplay)
 			} else if f.isBool {
 				value = fieldInactiveStyle.Render(f.value)
 			} else if f.value == "" {

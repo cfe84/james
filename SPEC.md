@@ -396,7 +396,7 @@ Line-delimited JSON, one request/response per connection:
 - The server stores state in a sqlite instance (moneypenny registry, session-to-moneypenny mapping).
 - For MI6 transport, hem auto-generates an ECDSA SSH key (same approach as moneypenny), stored in its data directory. Use `hem show-public-key` to output the key for adding to mi6-server's authorized_keys.
 - `hem set-default moneypenny -n NAME` sets the default moneypenny. Session commands use this default when `-m` is not specified.
-- `hem set-default agent VALUE` sets the default agent (used by `create session` when `--agent` is not specified, fallback: `claude`).
+- `hem set-default agent VALUE` overrides automatic agent selection when no agent is specified and no project default applies.
 - `hem set-default path VALUE` sets the default working directory (used by `create session` when `--path` is not specified, fallback: `.`).
 - `hem set-default server --hem HOST/SESSION` sets the default hem server to connect via MI6. `hem set-default server --local` resets to local Unix socket (the default).
 - `hem get-default agent|path|moneypenny|server` shows the current default for a given key.
@@ -710,10 +710,11 @@ instead of `--path`. Duplicates still default to the source folder. The workspac
 choice is independent of whether the conversation history is copied.
 
 - `-m` is optional if a default moneypenny is set.
+- With no explicit or configured agent, new sessions and subagents use the first installed agent on the destination Moneypenny: **Copilot → Claude → OpenCode**. If none are installed, creation fails with an error. In Qew and the TUI, choose an agent explicitly to customize provider-specific settings; duplicates still default to the source agent.
 - Hem generates a session_id (UUID) and sends `create_session` to the moneypenny.
 - By default: waits for the agent to complete, prints the session_id and the response.
 - With `--async`: prints the session_id and returns immediately without waiting.
-- Flags: `--agent NAME` (default "claude"), `--name NAME` (session name, default empty), `--nick NICK` (optional short nickname/alias, see [Nicknames](#nicknames)), `--system-prompt TEXT`, `--traits ID1,ID2` (apply reusable traits, see Traits; when omitted, default-enabled traits are applied), `--yolo` (skip permissions), `--path PATH` (working directory for the agent), `--model VALUE` (agent model), `--effort VALUE` (reasoning effort), `--context VALUE` (copilot context-window tier, see [Context tier](#context-tier)).
+- Flags: `--agent NAME` (overrides automatic selection), `--name NAME` (session name, default empty), `--nick NICK` (optional short nickname/alias, see [Nicknames](#nicknames)), `--system-prompt TEXT`, `--traits ID1,ID2` (apply reusable traits, see Traits; when omitted, default-enabled traits are applied), `--yolo` (skip permissions), `--path PATH` (working directory for the agent), `--model VALUE` (agent model), `--effort VALUE` (reasoning effort), `--context VALUE` (copilot context-window tier, see [Context tier](#context-tier)).
 - Moneypenny always supplies capability-filtered `gadgets` instructions at runtime, never direct Hem commands. There is no master Gadgets toggle or `--gadgets` flag. Hem injects trusted daemon routing metadata on session creation, copying, subagent creation, and daemon-level updates, storing it separately from the editable agent environment. Agent requests cannot override the route or their source identity.
 - `--gadget-memory=true|false`, `--gadget-subagents=true|false`, `--gadget-agents=true|false`, `--gadget-traits=true|false`, `--gadget-scheduling=true|false`: explicit operator capability settings, also supported by copy, subsession creation, and update. Traits defaults to false because definitions are shared.
 
@@ -1964,6 +1965,8 @@ filters and project-picker defaults continue to use that saved status.
 ### Update
 
 `hem update project NAME_OR_ID [--name NAME] [--category CATEGORY] [--status active|paused|done] [-m MONEYPENNY] [--path PATH] [--agent AGENT] [--system-prompt TEXT]`
+
+New projects have no agent override unless one is specified. Use `--agent=` to clear an existing project override.
 
 `--category=` clears the category; omitting it preserves the current value.
 

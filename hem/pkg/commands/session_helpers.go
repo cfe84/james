@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -183,15 +184,36 @@ func (e *Executor) applyProjectDefaults(params *sessionParams, projectNameOrID s
 	return nil
 }
 
-// applyGlobalDefaults applies global defaults for agent and path if not specified.
-func (e *Executor) applyGlobalDefaults(params *sessionParams) {
-	if params.Agent == "" {
-		if v, _ := e.store.GetDefault("agent"); v != "" {
-			params.Agent = v
-		} else {
-			params.Agent = "claude"
+func (e *Executor) resolveSessionAgent(mp *store.Moneypenny, requested string) (string, error) {
+	if requested != "" {
+		return requested, nil
+	}
+	configured, err := e.store.GetDefault("agent")
+	if err != nil || configured != "" {
+		return configured, err
+	}
+	resp, err := e.sendCommand(context.Background(), mp, "check_agents", nil)
+	if err != nil {
+		return "", fmt.Errorf("checking installed agents on %q: %w", mp.Name, err)
+	}
+	var available envelope.CheckAgentsResponse
+	if err := json.Unmarshal(resp.Data, &available); err != nil {
+		return "", fmt.Errorf("decoding installed agents on %q: %w", mp.Name, err)
+	}
+	if available.Agents == nil {
+		return "", fmt.Errorf("missing agent availability from %q", mp.Name)
+	}
+	for _, preferred := range []string{"copilot", "claude", "opencode"} {
+		for _, candidate := range available.Agents {
+			if candidate.Name == preferred && candidate.Found {
+				return preferred, nil
+			}
 		}
 	}
+	return "", fmt.Errorf("no supported agent installed on %q (checked Copilot, Claude, and OpenCode)", mp.Name)
+}
+
+func (e *Executor) applyDefaultPath(params *sessionParams) {
 	if params.Path == "" {
 		if v, _ := e.store.GetDefault("path"); v != "" {
 			params.Path = v

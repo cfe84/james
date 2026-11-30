@@ -2083,8 +2083,7 @@ func (e *Executor) CreateSession(args []string) *protocol.Response {
 		return protocol.ErrResponse(err.Error())
 	}
 
-	// Apply global defaults for agent and path.
-	e.applyGlobalDefaults(params)
+	e.applyDefaultPath(params)
 
 	// Resolve moneypenny.
 	mp, err := e.resolveMoneypennyForSession(params.MoneypennyName)
@@ -2094,6 +2093,10 @@ func (e *Executor) CreateSession(args []string) *protocol.Response {
 
 	// Validate and extract prompt.
 	prompt, err := validatePrompt(remaining)
+	if err != nil {
+		return protocol.ErrResponse(err.Error())
+	}
+	params.Agent, err = e.resolveSessionAgent(mp, params.Agent)
 	if err != nil {
 		return protocol.ErrResponse(err.Error())
 	}
@@ -3931,10 +3934,6 @@ func (e *Executor) CreateProject(args []string) *protocol.Response {
 		paths = string(pathsJSON)
 	}
 
-	if agentName == "" {
-		agentName = "copilot"
-	}
-
 	now := time.Now()
 	p := &store.Project{
 		ID:                  generateSessionID(),
@@ -4174,7 +4173,7 @@ func (e *Executor) UpdateProject(args []string) *protocol.Response {
 		pathsStr := string(pathsJSON)
 		pPaths = &pathsStr
 	}
-	if agentName != "" {
+	if flagSeenIn(args, "agent") {
 		pAgent = &agentName
 	}
 	if systemPrompt != "" {
@@ -7194,13 +7193,9 @@ func (e *Executor) CreateSubSession(args []string) *protocol.Response {
 		mp = parentMP
 	}
 
-	// Default agent.
-	if agentName == "" {
-		if v, _ := e.store.GetDefault("agent"); v != "" {
-			agentName = v
-		} else {
-			agentName = "copilot"
-		}
+	agentName, err = e.resolveSessionAgent(mp, agentName)
+	if err != nil {
+		return protocol.ErrResponse(err.Error())
 	}
 
 	// Fetch parent session details for inheriting defaults.

@@ -1399,7 +1399,8 @@ the other's successful refresh.
 4. **Session Helpers** (`session_helpers.go`): Extracts common session parameter resolution
    - `resolveMoneypennyForSession()`: Resolves moneypenny from name or default
    - `applyProjectDefaults()`: Applies project settings to session params
-   - `applyGlobalDefaults()`: Applies global defaults for agent/path
+   - `applyDefaultPath()`: Applies the global path default.
+   - `resolveSessionAgent()`: Keeps an explicit, applicable project, or global agent choice. Otherwise queries the destination using the existing `check_agents` protocol and chooses the first installed agent (Copilot, Claude, OpenCode) before tracking a new session. Creation fails if detection fails or none are installed; neither existing sessions nor copies are reselected.
    - `generateSessionName()`: Auto-generates names from prompts
    - `buildCreateSessionData()`: Builds moneypenny command data
    - `validatePrompt()`: Validates prompt input

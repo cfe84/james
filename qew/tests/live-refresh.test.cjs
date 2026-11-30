@@ -489,7 +489,7 @@ test('Add subagent opens the shared create wizard with parent host and path', as
 });
 
 test('shared create wizard routes creation modes and retains fields on failure', async () => {
-  for (const mode of ['create', 'copy', 'copy-history', 'subagent', 'subagent-error', 'scratch', 'worktree', 'copy-scratch', 'copy-worktree']) {
+  for (const mode of ['auto', 'create', 'copy', 'copy-history', 'subagent', 'subagent-error', 'scratch', 'worktree', 'copy-scratch', 'copy-worktree']) {
     const copy = mode.startsWith('copy');
     const workspaceMode = mode.replace(/^copy-/, '');
     const values = {
@@ -499,6 +499,10 @@ test('shared create wizard routes creation modes and retains fields on failure',
       'wiz-env': 'SETTING=value', 'wiz-compaction': 'custom', 'wiz-compaction-threshold': '150',
       'wiz-ponsonbies': mode === 'create' ? '' : copy ? 'engineering:read' : 'none',
     };
+    const agentFields = [['--agent', 'copilot'], ['--model', 'model'], ['--effort', 'high'], ['--context', 'long_context']];
+    if (mode === 'auto') {
+      for (const [flag] of agentFields) values['wiz-' + flag.slice(2)] = '';
+    }
     const elements = Object.fromEntries(Object.entries(values).map(([id, value]) => [id, { value }]));
     elements['wiz-yolo'] = { checked: false };
     elements['wiz-copy-history'] = { checked: mode === 'copy-history' };
@@ -540,10 +544,13 @@ test('shared create wizard routes creation modes and retains fields on failure',
     assert.equal(args.includes('--copy-artifacts'), mode === 'copy-history' || mode === 'copy-scratch');
     for (const [flag, value] of [
       ['-m', 'host'], ['--name', 'worker'], ['--project', 'project'],
-      ['--agent', 'copilot'], ['--model', 'model'], ['--effort', 'high'], ['--context', 'long_context'],
+      ...(mode === 'auto' ? [] : agentFields),
       ['--system-prompt', 'instructions'], ['--env', 'SETTING=value'],
       ['--compaction', 'custom'], ['--compaction-threshold-tokens', '150000'], ['--traits', 'trait'],
     ]) assert.equal(args[args.indexOf(flag) + 1], value, flag);
+    if (mode === 'auto') {
+      for (const [flag] of agentFields) assert.ok(!args.includes(flag), flag);
+    }
     if (workspaceMode === 'scratch') {
       assert.ok(args.includes('--no-folder'));
       assert.ok(!args.includes('--path'));
