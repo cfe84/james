@@ -306,6 +306,7 @@ test('session Back/Forward stays in Qew across nested sessions, reloads and deep
       releaseActiveWatch() {}, stopDashboardPoll() {}, stopChatPoll() {},
       syncComposeModeToggle() {}, sessionNameFromCache: id => id, sessionNickFromCache: () => '',
       syncSchedulesToggle() {}, syncTodosToggle() {}, setChatTitle() {}, clearPendingAttachments() {}, autoResize() {},
+      dismissSkillSuggestions() {},
       loadChat: async () => {}, requestActiveWatch() {}, startChatPoll() {},
       loadDashboard() {}, startDashboardPoll() {},
       window: { addEventListener() {} },
@@ -413,6 +414,80 @@ test('Markdown preserves literal code and PowerShell continuation backticks', ()
   assert.equal(context.formatContent('```ps1\r\n# literal\r\n```'),
     '<pre><code># literal\r\n</code></pre>');
   assert.equal(context.formatContent('\0' + '0\0 `safe`'), '&#0;0&#0; <code>safe</code>');
+});
+
+test('composer skill suggestions are session-scoped and insert without sending', async () => {
+  const requests = [];
+  const element = () => ({
+    children: [], events: {}, attrs: {},
+    append(...children) { this.children.push(...children); },
+    replaceChildren() { this.children = []; },
+    addEventListener(name, handler) { this.events[name] = handler; },
+    setAttribute(name, value) { this.attrs[name] = value; },
+    removeAttribute(name) { delete this.attrs[name]; },
+    scrollIntoView() {}, focus() {}, setSelectionRange() {},
+  });
+  const input = element(), panel = element();
+  let sent = 0;
+  const context = vm.createContext({
+    currentSession: 'first', currentSessionAgent: 'copilot', chatGeneration: 1,
+    document: {
+      activeElement: input,
+      getElementById: id => id === 'chat-input' ? input : panel,
+      createElement: element,
+    },
+    apiCall: (verb, noun, args) => new Promise(resolve => requests.push({ call: [verb, noun, ...args], resolve })),
+    autoResize() {}, sendMessage: () => sent++, multilineCompose: false,
+  });
+  vm.runInContext(app.slice(app.indexOf("\n  const chatInput = document.getElementById('chat-input');"),
+    app.indexOf('  // Attachments:')), context);
+  const type = value => { input.value = value; input.events.input({}); };
+  const key = value => {
+    const calls = [];
+    input.events.keydown({ key: value, preventDefault: () => calls.push('prevent'), stopPropagation: () => calls.push('stop') });
+    return calls;
+  };
+  type('/p');
+  type('/pu');
+  assert.deepEqual(requests.map(r => r.call), [['list', 'skill', 'first']]);
+  context.dismissSkillSuggestions();
+  context.currentSession = 'second';
+  context.chatGeneration++;
+  type('/pu');
+  assert.deepEqual(requests[1].call, ['list', 'skill', 'second']);
+  requests[0].resolve({ status: 'ok', data: [{ name: 'public', description: 'Wrong workspace' }] });
+  await new Promise(setImmediate);
+  assert.match(panel.children[0].textContent, /Loading/);
+  requests[1].resolve({ status: 'ok', data: [
+    { name: 'pull', description: 'Pull changes' },
+    { name: 'push', description: 'Commit, version and push' },
+    { name: 'review', description: 'Not a prefix match' },
+  ] });
+  await new Promise(setImmediate);
+  assert.deepEqual(panel.children.map(option => option.children[0].textContent), ['/pull', '/push']);
+  assert.deepEqual(key('ArrowDown'), ['prevent']);
+  assert.deepEqual(key('Enter'), ['prevent']);
+  assert.equal(input.value, '/push ');
+  assert.equal(sent, 0);
+  assert.equal(panel.hidden, true);
+  type('/pu');
+  assert.deepEqual(key('Escape'), ['prevent', 'stop']);
+  assert.equal(input.value, '/pu');
+  assert.equal(panel.hidden, true);
+  assert.equal(requests.length, 2);
+
+  context.currentSession = 'third';
+  context.chatGeneration++;
+  type('/');
+  requests[2].resolve({ status: 'error', message: 'host offline' });
+  await new Promise(setImmediate);
+  assert.match(panel.children[0].textContent, /Could not load project skills: host offline/);
+  key('Escape');
+  type('/p');
+  assert.deepEqual(requests[3].call, ['list', 'skill', 'third']);
+  requests[3].resolve({ status: 'ok', data: [] });
+  await new Promise(setImmediate);
+  assert.match(panel.children[0].textContent, /No matching project skills/);
 });
 
 test('conversation help retains action, compose, focus and scrolling shortcuts', () => {

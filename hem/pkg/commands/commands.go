@@ -708,6 +708,8 @@ func (e *Executor) dispatch(verb, noun string, args []string, callerID string) *
 		return e.copySession(args, callerID)
 	case "activity session":
 		return e.ActivitySession(args)
+	case "list skill":
+		return e.listSessionSkills(args)
 	case "schedule session":
 		return e.ScheduleSession(args)
 	case "list schedule":
@@ -7031,6 +7033,27 @@ func parseScheduleTime(s string) (time.Time, error) {
 	}
 
 	return time.Time{}, fmt.Errorf("cannot parse time %q (use RFC3339, +2h, or YYYY-MM-DD HH:MM)", s)
+}
+
+func (e *Executor) listSessionSkills(args []string) *protocol.Response {
+	if len(args) != 1 {
+		return protocol.ErrResponse("usage: list skill SESSION_ID")
+	}
+	mp, err := e.resolveSessionMoneypenny(args[0])
+	if err != nil {
+		return protocol.ErrResponse(err.Error())
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	resp, err := e.sendCommand(ctx, mp, "list_session_skills", envelope.SessionIDData{SessionID: args[0]})
+	if err != nil {
+		return protocol.ErrResponse(err.Error())
+	}
+	var skills []envelope.SkillInfo
+	if err := json.Unmarshal(resp.Data, &skills); err != nil || skills == nil {
+		return protocol.ErrResponse("invalid session skills response")
+	}
+	return protocol.OKResponse(skills)
 }
 
 // ActivitySession returns recent agent activity (thinking, tool calls) for a session.

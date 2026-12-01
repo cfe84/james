@@ -517,6 +517,8 @@ func (h *Handler) Handle(ctx context.Context, cmd *envelope.Command) *envelope.R
 		return h.deleteMemory(ctx, cmd)
 	case "get_session_activity":
 		return h.getSessionActivity(ctx, cmd)
+	case "list_session_skills":
+		return h.listSessionSkills(ctx, cmd)
 	case "list_models":
 		return h.listModels(ctx, cmd)
 	case "get_version":
@@ -1870,6 +1872,32 @@ func (h *Handler) reconcileSession(_ context.Context, cmd *envelope.Command) *en
 		NextCursor:    nextCursor,
 		HasMore:       hasMore,
 	})
+}
+
+func (h *Handler) listSessionSkills(ctx context.Context, cmd *envelope.Command) *envelope.Response {
+	var data envelope.SessionIDData
+	if err := json.Unmarshal(cmd.Data, &data); err != nil || data.SessionID == "" {
+		return envelope.ErrorResponse(cmd.RequestID, envelope.ErrInvalidRequest, "session_id is required")
+	}
+	sess, err := h.store.GetSession(data.SessionID)
+	if err != nil {
+		return envelope.ErrorResponse(cmd.RequestID, envelope.ErrInternalError, "could not load session")
+	}
+	if sess == nil {
+		return envelope.ErrorResponse(cmd.RequestID, envelope.ErrSessionNotFound, "session not found")
+	}
+	if sess.Agent != "copilot" {
+		return envelope.ErrorResponse(cmd.RequestID, envelope.ErrInvalidRequest, "skill discovery is only supported for Copilot sessions")
+	}
+	env, err := sessionEnvironment(sess)
+	if err != nil {
+		return envelope.ErrorResponse(cmd.RequestID, envelope.ErrInternalError, "could not load session environment")
+	}
+	skills, err := agent.ListCopilotProjectSkills(ctx, sess.Path, env)
+	if err != nil {
+		return envelope.ErrorResponse(cmd.RequestID, envelope.ErrInternalError, err.Error())
+	}
+	return envelope.SuccessResponse(cmd.RequestID, skills)
 }
 
 func (h *Handler) getSessionActivity(ctx context.Context, cmd *envelope.Command) *envelope.Response {

@@ -1358,6 +1358,13 @@ conversation artifact in a new tab, even if its card is outside the loaded
 history. It excludes shared project artifacts and does not fall back to older
 files if the latest artifact is download-only. The shortcut is inactive while typing.
 
+In Copilot conversations, type `/` or a skill-name prefix at the start of an
+empty draft to see enabled project skills for that session's checkout. Use the
+arrow keys to choose, Tab or Enter to insert, or Escape to dismiss. Insertion
+does not send the draft or run the skill. This first phase does not change how
+slash commands are dispatched on send. Copilot's catalog does not report user
+invocability, so suggestions can include model-only skills.
+
 | File | View | Download |
 |------|------|----------|
 | HTML (`.html`, `.htm`) | Browser preview | Original file |

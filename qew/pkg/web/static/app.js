@@ -1242,6 +1242,7 @@
   }
 
   async function openChat(sessionId, name, mp) {
+    dismissSkillSuggestions();
     document.getElementById('chat-questionnaires')?.replaceChildren();
     cacheChatDraft();
     releaseActiveWatch();
@@ -1323,6 +1324,7 @@
   }
 
   function closeChat(navigate = true) {
+    dismissSkillSuggestions();
     cacheChatDraft();
     if (navigate && history.state && history.state.qewSession) {
       history.back();
@@ -1525,6 +1527,7 @@
         // Capture agent + default model/effort for the override dropdowns (once).
         if (!currentSessionAgent) {
           currentSessionAgent = showResp.data.agent || '';
+          refreshSkillSuggestions();
           syncTodosToggle();
           sessionDefaultModel = showResp.data.model || '';
           sessionDefaultEffort = showResp.data.effort || '';
@@ -7676,17 +7679,136 @@
   document.getElementById('project-filter').addEventListener('click', openProjectFilter);
 
   const chatInput = document.getElementById('chat-input');
+  const skillPanel = document.getElementById('chat-skill-suggestions');
+  let skillCatalog;
+  let skillChoices = [];
+  let skillSelection = 0;
+
+  function dismissSkillSuggestions() {
+    skillPanel.hidden = true;
+    skillChoices = [];
+    if (skillCatalog?.error) skillCatalog = undefined;
+    chatInput.removeAttribute('aria-activedescendant');
+  }
+
+  function skillPrefix() {
+    return /^\/([a-z0-9_-]*)$/i.exec(chatInput.value)?.[1].toLowerCase();
+  }
+
+  function renderSkillSuggestions(catalog) {
+    const prefix = skillPrefix();
+    skillChoices = catalog.items?.filter(skill => skill.name.toLowerCase().startsWith(prefix)).slice(0, 8) || [];
+    skillSelection = 0;
+    skillPanel.replaceChildren();
+    if (!skillChoices.length) {
+      const notice = document.createElement('p');
+      notice.setAttribute('role', 'status');
+      notice.textContent = catalog.error || (catalog.items ? 'No matching project skills' : 'Loading project skills…');
+      skillPanel.append(notice);
+      chatInput.removeAttribute('aria-activedescendant');
+      return;
+    }
+    for (const [index, skill] of skillChoices.entries()) {
+      const option = document.createElement('button');
+      option.type = 'button';
+      option.tabIndex = -1;
+      option.id = `chat-skill-option-${index}`;
+      option.setAttribute('role', 'option');
+      const name = document.createElement('strong');
+      name.textContent = `/${skill.name}`;
+      const description = document.createElement('span');
+      description.textContent = skill.description;
+      option.append(name, description);
+      option.addEventListener('mousedown', e => e.preventDefault());
+      option.addEventListener('click', () => insertSkillSuggestion(index));
+      skillPanel.append(option);
+    }
+    highlightSkillSuggestion();
+  }
+
+  function highlightSkillSuggestion() {
+    for (const [index, option] of Array.from(skillPanel.children).entries()) {
+      option.setAttribute('aria-selected', String(index === skillSelection));
+    }
+    const selected = skillPanel.children[skillSelection];
+    chatInput.setAttribute('aria-activedescendant', selected.id);
+    selected.scrollIntoView({ block: 'nearest' });
+  }
+
+  function insertSkillSuggestion(index) {
+    const skill = skillChoices[index];
+    if (!skill || skillPrefix() === undefined) return;
+    chatInput.value = `/${skill.name} `;
+    chatInput.focus();
+    chatInput.setSelectionRange(chatInput.value.length, chatInput.value.length);
+    autoResize(chatInput);
+    dismissSkillSuggestions();
+  }
+
+  function refreshSkillSuggestions() {
+    if (!currentSession || currentSessionAgent !== 'copilot' ||
+        document.activeElement !== chatInput || skillPrefix() === undefined) {
+      dismissSkillSuggestions();
+      return;
+    }
+    skillPanel.hidden = false;
+    if (skillCatalog?.generation !== chatGeneration) {
+      const catalog = { generation: chatGeneration };
+      skillCatalog = catalog;
+      apiCall('list', 'skill', [currentSession]).then(resp => {
+        if (resp.status !== 'ok' || !Array.isArray(resp.data)) throw new Error(resp.message || 'Invalid response');
+        catalog.items = resp.data;
+      }).catch(error => {
+        catalog.error = `Could not load project skills: ${error.message}`;
+      }).finally(() => {
+        if (catalog === skillCatalog && catalog.generation === chatGeneration && !skillPanel.hidden) {
+          renderSkillSuggestions(catalog);
+        }
+      });
+    }
+    renderSkillSuggestions(skillCatalog);
+  }
+
   chatInput.addEventListener('keydown', e => {
+    if (e.isComposing || e.defaultPrevented) return;
+    if (!skillPanel.hidden && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        dismissSkillSuggestions();
+        return;
+      }
+      if (skillChoices.length && !e.shiftKey) {
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          e.preventDefault();
+          skillSelection = (skillSelection + skillChoices.length + (e.key === 'ArrowDown' ? 1 : -1)) % skillChoices.length;
+          highlightSkillSuggestion();
+          return;
+        }
+        if (e.key === 'Tab' || e.key === 'Enter') {
+          e.preventDefault();
+          if (!e.repeat) insertSkillSuggestion(skillSelection);
+          return;
+        }
+      }
+    }
     if (e.key !== 'Enter') return;
+    if (e.repeat) return;
     if (e.metaKey || e.ctrlKey) {
+      dismissSkillSuggestions();
       e.preventDefault();
       sendMessage();
     } else if (!multilineCompose && !e.shiftKey) {
+      dismissSkillSuggestions();
       e.preventDefault();
       sendMessage();
     }
   });
-  chatInput.addEventListener('input', () => autoResize(chatInput));
+  chatInput.addEventListener('input', e => {
+    autoResize(chatInput);
+    if (!e.isComposing) refreshSkillSuggestions();
+  });
+  chatInput.addEventListener('blur', dismissSkillSuggestions);
   // Clicking/focusing the input exits keyboard nav mode.
   chatInput.addEventListener('focus', () => { chatNavMode = false; });
 

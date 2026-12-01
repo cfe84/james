@@ -579,6 +579,12 @@ type ExecuteCommandResponse struct {
 	ExitCode int    `json:"exit_code"`
 }
 
+// SkillInfo is public metadata for a skill suggestion.
+type SkillInfo struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+}
+
 // ListModelsData is the data payload for list_models.
 type ListModelsData struct {
 	Agent   string `json:"agent"`

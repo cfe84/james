@@ -217,6 +217,11 @@ header h1 span { color: var(--primary); }
   color: var(--muted);
 }
 .msg-content blockquote p { margin: 4px 0; }
+.chat-skill-suggestions { flex-shrink: 0; max-height: 9rem; overflow: auto; margin: 0 0 4px; background: var(--surface); border: 1px solid var(--surface2); border-radius: 6px; }
+.chat-skill-suggestions button { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; text-align: left; width: 100%; padding: 8px 10px; background: transparent; color: var(--text); border: 0; cursor: pointer; }
+.chat-skill-suggestions button[aria-selected="true"] { background: var(--surface2); }
+.chat-skill-suggestions span { color: var(--muted); overflow-wrap: anywhere; }
+.chat-skill-suggestions > p { padding: 8px 10px; color: var(--muted); margin: 0; }
 .chat-input-row { display: flex; gap: 8px; padding-top: 12px; border-top: 1px solid var(--surface2); flex-shrink: 0; }
 .chat-input-row textarea {
   flex: 1; background: var(--surface); color: var(--text); border: 1px solid var(--surface2);
@@ -702,11 +707,12 @@ header h1 span { color: var(--primary); }
     <div class="chat-messages" id="chat-messages"></div>
     <div class="chat-questionnaires" id="chat-questionnaires" aria-label="Pending questionnaires"></div>
     <div class="chat-attachments" id="chat-attachments"></div>
+    <div id="chat-skill-suggestions" class="chat-skill-suggestions" role="listbox" aria-label="Copilot project skills" hidden></div>
     <div class="chat-input-row">
       <input type="file" id="chat-file-input" multiple style="display:none">
       <button id="chat-attach" class="chat-attach-btn" title="Attach files (or paste / drag-drop)">📎</button>
       <button id="chat-compose-mode" class="chat-attach-btn chat-compose-mode-btn" title="Send-on-Enter mode: Enter sends; Shift+Enter adds a line (Ctrl+P toggles)" aria-pressed="false">🖋️</button>
-      <textarea id="chat-input" placeholder="Type a message..." rows="1"></textarea>
+      <textarea id="chat-input" placeholder="Type a message..." rows="1" aria-autocomplete="list" aria-controls="chat-skill-suggestions"></textarea>
       <button id="chat-send">Send</button>
     </div>
   </div>

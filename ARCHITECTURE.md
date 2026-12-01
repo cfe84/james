@@ -315,6 +315,13 @@ removes the snapshot directory, then deletes the card and bumps the conversation
 revision. Retrying can finish card cleanup if the snapshot is already gone.
 Cached previews stop serving the artifact when their existence check fails.
 
+Qew fetches Copilot composer suggestions on demand through Hem's `list skill
+SESSION_ID`. Hem routes to the owning Moneypenny, which runs the bounded
+`copilot skill list --json` command with the session's working directory and
+configured environment. Only enabled project skill names and descriptions
+cross the wire. Qew reuses the result for the current conversation visit and
+ignores stale replies. The picker edits the draft without changing prompt dispatch.
+
 Agent artifact list/download calls use the authenticated gadget relay, not
 the administrative proxy. The caller MP and Hem check the existing Agents
 grant on each request. Hem resolves the specified target against tracked
