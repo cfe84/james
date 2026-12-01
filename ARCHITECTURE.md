@@ -318,7 +318,7 @@ Cached previews stop serving the artifact when their existence check fails.
 Qew fetches Copilot composer suggestions on demand through Hem's `list skill
 SESSION_ID`. Hem routes to the owning Moneypenny, which runs the bounded
 `copilot skill list --json` command with the session's working directory and
-configured environment. Only enabled project skill names and descriptions
+configured environment. Only enabled skill names and descriptions
 cross the wire. Qew reuses the result for the current conversation visit and
 ignores stale replies. The picker edits the draft without changing prompt dispatch.
 

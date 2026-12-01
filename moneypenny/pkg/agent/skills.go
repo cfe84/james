@@ -14,10 +14,10 @@ import (
 	"james/moneypenny/pkg/envelope"
 )
 
-var skillNamePattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$`)
+var skillNamePattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}(:[a-zA-Z0-9][a-zA-Z0-9_-]{0,63})?$`)
 
-// ListCopilotProjectSkills returns enabled project skill metadata, not skill bodies or paths.
-func ListCopilotProjectSkills(ctx context.Context, dir string, env map[string]string) ([]envelope.SkillInfo, error) {
+// ListCopilotSkills returns enabled skill metadata, not skill bodies or paths.
+func ListCopilotSkills(ctx context.Context, dir string, env map[string]string) ([]envelope.SkillInfo, error) {
 	binary, err := FindAgent("copilot")
 	if err != nil {
 		return nil, errors.New("Copilot executable not found")
@@ -44,21 +44,20 @@ func ListCopilotProjectSkills(ctx context.Context, dir string, env map[string]st
 	if out.Len() >= maxOutput {
 		return nil, errors.New("Copilot skill catalog exceeds the response limit")
 	}
-	return parseCopilotProjectSkills(out.Bytes())
+	return parseCopilotSkills(out.Bytes())
 }
 
-func parseCopilotProjectSkills(raw []byte) ([]envelope.SkillInfo, error) {
+func parseCopilotSkills(raw []byte) ([]envelope.SkillInfo, error) {
 	var catalog []struct {
 		envelope.SkillInfo
-		Source  string `json:"source"`
-		Enabled bool   `json:"enabled"`
+		Enabled bool `json:"enabled"`
 	}
 	if err := json.Unmarshal(raw, &catalog); err != nil || catalog == nil {
 		return nil, errors.New("Copilot returned an invalid skill catalog")
 	}
 	skills := make([]envelope.SkillInfo, 0)
 	for _, entry := range catalog {
-		if entry.Source == "project" && entry.Enabled && skillNamePattern.MatchString(entry.Name) {
+		if entry.Enabled && skillNamePattern.MatchString(entry.Name) {
 			skills = append(skills, entry.SkillInfo)
 		}
 	}

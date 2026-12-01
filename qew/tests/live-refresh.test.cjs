@@ -462,6 +462,7 @@ test('composer skill suggestions are session-scoped and insert without sending',
     { name: 'pull', description: 'Pull changes' },
     { name: 'push', description: 'Commit, version and push' },
     { name: 'review', description: 'Not a prefix match' },
+    { name: 'example:report', description: 'A plugin skill' },
   ] });
   await new Promise(setImmediate);
   assert.deepEqual(panel.children.map(option => option.children[0].textContent), ['/pull', '/push']);
@@ -470,6 +471,10 @@ test('composer skill suggestions are session-scoped and insert without sending',
   assert.equal(input.value, '/push ');
   assert.equal(sent, 0);
   assert.equal(panel.hidden, true);
+  type('/example:re');
+  assert.deepEqual(panel.children.map(option => option.children[0].textContent), ['/example:report']);
+  assert.deepEqual(key('Tab'), ['prevent']);
+  assert.equal(input.value, '/example:report ');
   type('/pu');
   assert.deepEqual(key('Escape'), ['prevent', 'stop']);
   assert.equal(input.value, '/pu');
@@ -481,13 +486,13 @@ test('composer skill suggestions are session-scoped and insert without sending',
   type('/');
   requests[2].resolve({ status: 'error', message: 'host offline' });
   await new Promise(setImmediate);
-  assert.match(panel.children[0].textContent, /Could not load project skills: host offline/);
+  assert.match(panel.children[0].textContent, /Could not load skills: host offline/);
   key('Escape');
   type('/p');
   assert.deepEqual(requests[3].call, ['list', 'skill', 'third']);
   requests[3].resolve({ status: 'ok', data: [] });
   await new Promise(setImmediate);
-  assert.match(panel.children[0].textContent, /No matching project skills/);
+  assert.match(panel.children[0].textContent, /No matching skills/);
 });
 
 test('conversation help retains action, compose, focus and scrolling shortcuts', () => {

@@ -7692,7 +7692,7 @@
   }
 
   function skillPrefix() {
-    return /^\/([a-z0-9_-]*)$/i.exec(chatInput.value)?.[1].toLowerCase();
+    return /^\/([a-z0-9_-]*(?::[a-z0-9_-]*)?)$/i.exec(chatInput.value)?.[1].toLowerCase();
   }
 
   function renderSkillSuggestions(catalog) {
@@ -7703,7 +7703,7 @@
     if (!skillChoices.length) {
       const notice = document.createElement('p');
       notice.setAttribute('role', 'status');
-      notice.textContent = catalog.error || (catalog.items ? 'No matching project skills' : 'Loading project skills…');
+      notice.textContent = catalog.error || (catalog.items ? 'No matching skills' : 'Loading skills…');
       skillPanel.append(notice);
       chatInput.removeAttribute('aria-activedescendant');
       return;
@@ -7759,7 +7759,7 @@
         if (resp.status !== 'ok' || !Array.isArray(resp.data)) throw new Error(resp.message || 'Invalid response');
         catalog.items = resp.data;
       }).catch(error => {
-        catalog.error = `Could not load project skills: ${error.message}`;
+        catalog.error = `Could not load skills: ${error.message}`;
       }).finally(() => {
         if (catalog === skillCatalog && catalog.generation === chatGeneration && !skillPanel.hidden) {
           renderSkillSuggestions(catalog);

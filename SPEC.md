@@ -1359,7 +1359,9 @@ history. It excludes shared project artifacts and does not fall back to older
 files if the latest artifact is download-only. The shortcut is inactive while typing.
 
 In Copilot conversations, type `/` or a skill-name prefix at the start of an
-empty draft to see enabled project skills for that session's checkout. Use the
+empty draft to see enabled skills reported by the session host's Copilot catalog,
+including built-in and personal skills. Interactive-only commands and plugin
+skills absent from the catalog are not suggested. Use the
 arrow keys to choose, Tab or Enter to insert, or Escape to dismiss. Insertion
 does not send the draft or run the skill. This first phase does not change how
 slash commands are dispatched on send. Copilot's catalog does not report user

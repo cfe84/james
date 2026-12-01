@@ -1893,7 +1893,7 @@ func (h *Handler) listSessionSkills(ctx context.Context, cmd *envelope.Command) 
 	if err != nil {
 		return envelope.ErrorResponse(cmd.RequestID, envelope.ErrInternalError, "could not load session environment")
 	}
-	skills, err := agent.ListCopilotProjectSkills(ctx, sess.Path, env)
+	skills, err := agent.ListCopilotSkills(ctx, sess.Path, env)
 	if err != nil {
 		return envelope.ErrorResponse(cmd.RequestID, envelope.ErrInternalError, err.Error())
 	}
