@@ -173,7 +173,7 @@ func TestArtifactPublicationSnapshotAndSessionScope(t *testing.T) {
 		t.Fatalf("superseded snapshots were not cleaned: %v %v", files, err)
 	}
 	if items := list(gadgetSession); len(items) != 1 || items[0].ID != meta.ID ||
-		items[0].Size != int64(len("next update")) || items[0].SentAt != turns[0].CreatedAt.UTC().Format(time.RFC3339) {
+		items[0].Size != int64(len("next update")) || items[0].SentAt != turns[0].CreatedAt.UTC().Format(time.RFC3339Nano) {
 		t.Fatalf("list did not return current artifact metadata: %+v", items)
 	}
 	for _, file := range []struct{ name, view string }{{"notes.MD", "markdown"}, {"output.txt", "text"}} {

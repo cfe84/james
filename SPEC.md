@@ -1353,6 +1353,11 @@ Download, and confirmed Delete. Delete removes the snapshot and its card,
 not the source file. In the **All subagents** window, `a` creates a subagent
 instead.
 
+In a conversation, `A` (Shift+A) opens **View** for the most recently published
+conversation artifact in a new tab, even if its card is outside the loaded
+history. It excludes shared project artifacts and does not fall back to older
+files if the latest artifact is download-only. The shortcut is inactive while typing.
+
 | File | View | Download |
 |------|------|----------|
 | HTML (`.html`, `.htm`) | Browser preview | Original file |

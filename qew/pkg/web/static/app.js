@@ -2068,15 +2068,65 @@
         !Number.isSafeInteger(artifact.size) || artifact.size < 0) {
       throw new Error('Artifact metadata could not be read.');
     }
-    const scope = artifact.project_id ? `project:${artifact.project_id}` : sessionID;
-    const base = `/artifacts/${encodeURIComponent(scope)}/${encodeURIComponent(artifact.id)}`;
-    // Older transcript cards lack a view type for these extensions; Qew rechecks on open.
-    const canView = ['html', 'pdf', 'zip', 'markdown', 'text'].includes(artifact.view) ||
-      (!artifact.view && /\.(md|markdown|txt|text|log)$/i.test(artifact.name));
-    const view = canView ?
+    const base = artifactURL(artifact, sessionID);
+    const view = canViewArtifact(artifact) ?
       `<a class="btn" href="${base}/view" target="_blank" rel="noopener noreferrer">View</a> ` : '';
     const date = sentAt ? `<br><span class="agent-message-time">Sent ${escapeHtml(new Date(sentAt).toLocaleString())}</span>` : '';
     return `<div class="msg-content"><strong>${escapeHtml(artifact.title)}</strong><br>${escapeHtml(artifact.name)}${date}<br>${view}<a class="btn" href="${base}/download" download>Download</a> <button class="btn-muted" data-delete-artifact="${artifact.id}"${artifact.project_id ? ` data-artifact-project="${escapeAttr(artifact.project_id)}"` : ''} type="button">Delete</button></div>`;
+  }
+
+  function artifactURL(artifact, sessionID) {
+    const scope = artifact.project_id ? `project:${artifact.project_id}` : sessionID;
+    return `/artifacts/${encodeURIComponent(scope)}/${encodeURIComponent(artifact.id)}`;
+  }
+
+  function canViewArtifact(artifact) {
+    // Older transcript cards lack a view type for these extensions; Qew rechecks on open.
+    return ['html', 'pdf', 'zip', 'markdown', 'text'].includes(artifact.view) ||
+      (!artifact.view && /\.(md|markdown|txt|text|log)$/i.test(artifact.name));
+  }
+
+  async function listArtifacts(scope) {
+    const resp = await apiCall('list', 'artifact', [scope]);
+    if (resp.status !== 'ok' || !Array.isArray(resp.data)) throw new Error(resp.message || 'Invalid response');
+    return resp.data;
+  }
+
+  async function viewLatestArtifact() {
+    const sessionID = currentSession;
+    if (!sessionID) return;
+    // Reserve the tab during the key gesture, before the artifact lookup.
+    const preview = window.open('about:blank', '_blank');
+    if (!preview) {
+      alert('Could not open artifact preview: allow pop-ups for Qew.');
+      return;
+    }
+    preview.opener = null;
+    try {
+      const items = await listArtifacts(sessionID);
+      if (currentSession !== sessionID || preview.closed) {
+        preview.close();
+        return;
+      }
+      let latest = null;
+      let latestTime = '';
+      for (const item of items) {
+        if (item.project_id) continue;
+        // UTC timestamps sort chronologically once the optional fraction can
+        // compare against an empty suffix instead of the trailing Z.
+        const time = (item.sent_at || '').replace(/Z$/, '');
+        if (!latest || time > latestTime) {
+          latest = item;
+          latestTime = time;
+        }
+      }
+      if (!latest) throw new Error('No artifacts published in this conversation.');
+      if (!canViewArtifact(latest)) throw new Error('The latest artifact has no preview. Use Artifacts to download it.');
+      preview.location.replace(`${window.location.origin}${artifactURL(latest, sessionID)}/view`);
+    } catch (error) {
+      preview.close();
+      if (currentSession === sessionID) alert(`Could not view latest artifact: ${error.message}`);
+    }
   }
 
   async function deleteArtifact(event, sessionID, projectID) {
@@ -2122,12 +2172,11 @@
       if (await deleteArtifact(event, sessionID, projectID) && stillOpen()) openArtifactsModal(projectID, projectName);
     });
     try {
-      const resp = await apiCall('list', 'artifact', [scope]);
+      const items = await listArtifacts(scope);
       if (!stillOpen()) return;
-      if (resp.status !== 'ok' || !Array.isArray(resp.data)) throw new Error(resp.message || 'Invalid response');
       const render = items => items.map(item => `<div class="msg">${renderArtifactDetails(item, sessionID)}</div>`).join('');
-      const shared = resp.data.filter(item => item.project_id);
-      const personal = resp.data.filter(item => !item.project_id);
+      const shared = items.filter(item => item.project_id);
+      const personal = items.filter(item => !item.project_id);
       list.innerHTML = render(personal) + (shared.length ?
         (projectID ? '' : '<h4>Project artifacts</h4>') + render(shared) : '') ||
         `<div class="empty-state">No artifacts published in this ${projectID ? 'project' : 'conversation'}.</div>`;
@@ -2460,6 +2509,7 @@
           <button class="cmd-item" data-cmd="edit"><kbd>e</kbd> Edit session</button>
           <button class="cmd-item" data-cmd="duplicate"><kbd>y</kbd> Duplicate session</button>
           <button class="cmd-item" data-cmd="artifacts"><kbd>a</kbd> Artifacts</button>
+          <button class="cmd-item" data-cmd="latestartifact"><kbd>A</kbd> View latest artifact</button>
           <button class="cmd-item" data-cmd="allsubagents"><kbd>l</kbd> All subagents</button>
           <button class="cmd-item" data-cmd="project"><kbd>p</kbd> Move to project</button>
           <button class="cmd-item" data-cmd="diff"><kbd>g</kbd> Git diff</button>
@@ -2526,6 +2576,7 @@
       case 'edit':     showEditSessionModal(); break;
       case 'duplicate': openDuplicateWizard(); break;
       case 'artifacts': openArtifactsModal(); break;
+      case 'latestartifact': viewLatestArtifact(); break;
       case 'allsubagents': showAllSubagents(); break;
       case 'project':  showMoveToProjectModal(); break;
       case 'diff':     showDiff(); break;
@@ -7828,7 +7879,7 @@
         }
         return;
       }
-      const map = { c: 'complete', u: 'markready', r: 'resolveattention', e: 'edit', y: 'duplicate', a: 'artifacts', l: 'allsubagents', p: 'project', g: 'diff', t: 'thoughts', o: 'model', f: 'effort', w: 'context', m: 'memory', n: 'channels', h: 'schedules', K: 'compact', D: 'distill', s: 'stop', d: 'delete', q: 'back' };
+      const map = { c: 'complete', u: 'markready', r: 'resolveattention', e: 'edit', y: 'duplicate', a: 'artifacts', A: 'latestartifact', l: 'allsubagents', p: 'project', g: 'diff', t: 'thoughts', o: 'model', f: 'effort', w: 'context', m: 'memory', n: 'channels', h: 'schedules', K: 'compact', D: 'distill', s: 'stop', d: 'delete', q: 'back' };
       const cmd = map[e.key];
       if (cmd) { e.preventDefault(); runCmd(cmd); }
       return;
@@ -7864,10 +7915,11 @@
     }
 
     if (chatActive) {
-      if (e.key === 'a' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey &&
+      if ((e.key === 'a' || e.key === 'A') && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey &&
           !e.target.closest('input, textarea, select, [contenteditable="true"]') && !e.target.isContentEditable) {
         e.preventDefault();
-        openArtifactsModal();
+        if (e.key === 'A') viewLatestArtifact();
+        else openArtifactsModal();
         return;
       }
       // Keyboard nav mode: input is blurred; j/k (or arrows) scroll the

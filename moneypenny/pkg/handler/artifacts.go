@@ -354,7 +354,7 @@ func (h *Handler) listArtifacts(cmd *envelope.Command) *envelope.Response {
 		}
 		for i := range items {
 			if sent := times[items[i].ID]; !sent.IsZero() {
-				items[i].SentAt = sent.UTC().Format(time.RFC3339)
+				items[i].SentAt = sent.UTC().Format(time.RFC3339Nano)
 			}
 		}
 	}

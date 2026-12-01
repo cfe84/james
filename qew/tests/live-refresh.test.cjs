@@ -127,6 +127,43 @@ test('conversation artifact list loads the selected session independently of his
   assert.equal(list.textContent, 'Could not load artifacts: host offline');
 });
 
+test('latest artifact opens the newest personal preview and reports when it cannot', async () => {
+  const artifact = (id, fraction, view = 'text') => ({
+    id, sent_at: `2026-12-01T10:00:00${fraction}Z`, view, name: 'report.txt',
+  });
+  const latest = artifact('latest', '.000000002');
+  const older = artifact('older', '');
+  const shared = { ...artifact('shared', '.1'), project_id: 'p' };
+  for (const [items, outcome] of [
+    [[latest, shared, older], 'https://qew.test/artifacts/session/latest/view'],
+    [[older, { ...latest, view: 'download' }], 'The latest artifact has no preview'],
+    [[shared], 'No artifacts published'],
+  ]) {
+    const calls = [];
+    const preview = { opener: {}, close: () => calls.push('close'),
+      location: { replace: url => calls.push(url) } };
+    const context = vm.createContext({
+      currentSession: 'session',
+      window: { location: { origin: 'https://qew.test' }, open: url => {
+        calls.push(url);
+        return preview;
+      } },
+      alert: message => calls.push(message),
+      apiCall: async (verb, noun, args) => {
+        assert.deepEqual(calls, ['about:blank']);
+        assert.equal(preview.opener, null);
+        assert.equal(`${verb} ${noun} ${args}`, 'list artifact session');
+        return { status: 'ok', data: items };
+      },
+    });
+    vm.runInContext(app.slice(app.indexOf('  function artifactURL('),
+      app.indexOf('  async function deleteArtifact(')), context);
+    await context.viewLatestArtifact();
+    assert.ok(calls.at(-1).includes(outcome), calls.join(', '));
+    assert.equal(calls.includes('close'), !outcome.startsWith('https://'));
+  }
+});
+
 test('questionnaires require every answer and count Other as text only when selected', () => {
   const context = vm.createContext({ TextEncoder });
   vm.runInContext(app.slice(app.indexOf('  function questionnaireAnswers('),
@@ -381,7 +418,7 @@ test('Markdown preserves literal code and PowerShell continuation backticks', ()
 test('conversation help retains action, compose, focus and scrolling shortcuts', () => {
   const source = app.slice(app.indexOf("  document.addEventListener('keydown', (e) => {"), app.indexOf('  // --- Routing ---'));
   const actions = {
-    c: 'complete', u: 'markready', r: 'resolveattention', e: 'edit', y: 'duplicate', a: 'artifacts',
+    c: 'complete', u: 'markready', r: 'resolveattention', e: 'edit', y: 'duplicate', a: 'artifacts', A: 'latestartifact',
     l: 'allsubagents', p: 'project', g: 'diff', t: 'thoughts', o: 'model',
     f: 'effort', w: 'context', m: 'memory', n: 'channels', h: 'schedules',
     K: 'compact', D: 'distill', s: 'stop', d: 'delete', q: 'back',
@@ -408,6 +445,10 @@ test('conversation help retains action, compose, focus and scrolling shortcuts',
     ['none', { key: 'd', ctrlKey: true }, [['page', 1]], true],
     ['none', { key: 'a' }, [['artifacts']], true],
     ['none', { key: 'a', target: { closest: () => true } }, [], false],
+    ['none', { key: 'A', shiftKey: true }, [['latestartifact']], true],
+    ['none', { key: 'A', target: { closest: () => true } }, [], false],
+    ['none', { key: 'A', repeat: true }, [], false],
+    ['edit', { key: 'A' }, [], false],
     ['subagents', { key: 'a' }, [['new-subagent']], true],
     ['subagents', { key: 'a', repeat: true }, [], false],
     ...['p', 'j', 'k', 'd', 'u'].map(key => ['edit', { key, ctrlKey: true }, [], false]),
@@ -435,6 +476,7 @@ test('conversation help retains action, compose, focus and scrolling shortcuts',
       chatScroll: direction => calls.push(['page', direction]),
       runCmd: command => calls.push(['command', command]),
       openArtifactsModal: () => calls.push(['artifacts']),
+      viewLatestArtifact: () => calls.push(['latestartifact']),
       createNewSubagent: () => calls.push(['new-subagent']),
       allSubagents: [],
       closeWizard: () => calls.push(['close']),
