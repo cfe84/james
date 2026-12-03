@@ -282,6 +282,9 @@ func (h *Handler) operationState(sessionID, operationID string, data envelope.Co
 	if op.Digest != digest {
 		return store.ClientOperation{}, false, fmt.Errorf("operation_id %q was already used with different input", operationID)
 	}
+	if op.Status == store.OperationCanceled {
+		return store.ClientOperation{}, false, fmt.Errorf("queued message was canceled")
+	}
 	return op, true, nil
 }
 
@@ -453,6 +456,8 @@ func (h *Handler) Handle(ctx context.Context, cmd *envelope.Command) *envelope.R
 		return h.getLogs(cmd)
 	case "queue_prompt":
 		return h.queuePrompt(ctx, cmd)
+	case "edit_queued_prompt", "cancel_queued_prompt":
+		return h.mutateQueuedPrompt(cmd)
 	case "delete_session":
 		return h.deleteSession(ctx, cmd)
 	case "stop_session":
@@ -1109,6 +1114,7 @@ func (h *Handler) queuePrompt(_ context.Context, cmd *envelope.Command) *envelop
 
 	queueLen, _ := h.store.QueueLength(data.SessionID)
 	h.vlog("queued prompt for session %s (queue length: %d)", data.SessionID, queueLen)
+	h.notifyQueueChanged(data.SessionID)
 
 	return envelope.SuccessResponse(cmd.RequestID, map[string]interface{}{
 		"session_id":   data.SessionID,
@@ -1611,6 +1617,7 @@ func (h *Handler) continueQueuedPrompts(sessionID string) {
 			}
 			texts = append(texts, qp.Prompt)
 		}
+		h.notifyQueueChanged(sessionID)
 
 		// A per-prompt override (when present) wins over the session default.
 		effModel := sess.Model
@@ -1920,6 +1927,14 @@ func (h *Handler) getSessionActivity(ctx context.Context, cmd *envelope.Command)
 	result := envelope.SessionActivityResponse{
 		SessionID: data.SessionID,
 		Activity:  activity,
+	}
+	if data.Queue {
+		queue, err := h.store.ListOperatorQueuedPrompts(data.SessionID)
+		if err != nil {
+			h.errorLog("could not list queued messages: session=%s error=%v", data.SessionID, err)
+			return envelope.ErrorResponse(cmd.RequestID, envelope.ErrInternalError, "could not load queued messages")
+		}
+		result.Queue = queue
 	}
 	if data.Todos {
 		sess, err := h.store.GetSession(data.SessionID)
@@ -2738,6 +2753,7 @@ func (h *Handler) stopSession(_ context.Context, cmd *envelope.Command) *envelop
 	}
 
 	h.vlog("force-stopped session %s (was %s)", data.SessionID, sess.Status)
+	h.notifyQueueChanged(data.SessionID)
 	return envelope.SuccessResponse(cmd.RequestID, map[string]string{"session_id": data.SessionID})
 }
 

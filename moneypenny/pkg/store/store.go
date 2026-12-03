@@ -254,6 +254,7 @@ const (
 	OperationQueued    = "queued"
 	OperationRunning   = "running"
 	OperationCompleted = "completed"
+	OperationCanceled  = "canceled"
 	OperationFailed    = "failed"
 )
 

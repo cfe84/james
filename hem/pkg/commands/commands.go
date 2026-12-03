@@ -708,6 +708,8 @@ func (e *Executor) dispatch(verb, noun string, args []string, callerID string) *
 		return e.copySession(args, callerID)
 	case "activity session":
 		return e.ActivitySession(args)
+	case "edit queued-message", "cancel queued-message":
+		return e.mutateQueuedMessage(verb, args)
 	case "list skill":
 		return e.listSessionSkills(args)
 	case "schedule session":
@@ -7059,11 +7061,12 @@ func (e *Executor) listSessionSkills(args []string) *protocol.Response {
 // ActivitySession returns recent agent activity (thinking, tool calls) for a session.
 func (e *Executor) ActivitySession(args []string) *protocol.Response {
 	var sessionID string
-	var todos bool
+	var todos, queue bool
 
 	remaining, err := parseFlagsFromArgs("activity-session", args, func(fs *flag.FlagSet) {
 		fs.StringVar(&sessionID, "session-id", "", "session ID")
 		fs.BoolVar(&todos, "todos", false, "include native todos for supported working sessions")
+		fs.BoolVar(&queue, "queue", false, "include pending operator messages")
 	})
 	if err != nil {
 		return protocol.ErrResponse(err.Error())
@@ -7084,7 +7087,7 @@ func (e *Executor) ActivitySession(args []string) *protocol.Response {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	resp, err := e.sendCommand(ctx, mp, "get_session_activity", envelope.SessionActivityData{SessionID: sessionID, Todos: todos})
+	resp, err := e.sendCommand(ctx, mp, "get_session_activity", envelope.SessionActivityData{SessionID: sessionID, Todos: todos, Queue: queue})
 	if err != nil {
 		return protocol.ErrResponse(err.Error())
 	}

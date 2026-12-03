@@ -223,7 +223,48 @@ test('quick switcher finds completed parents retained for active descendants', (
   assert.equal(context.omnibar, null);
 });
 
-test('message sends only queue accepted prompts and preserve rejected or newer drafts', async () => {
+test('queued message actions use the selected ID and retain a rejected edit', async () => {
+  const calls = [];
+  const input = { focus() { calls.push('focus'); } };
+  const close = { addEventListener(_name, listener) { this.click = listener; } };
+  const save = { isConnected: true, addEventListener(_name, listener) { this.click = listener; } };
+  let rejectEdit = true;
+  const context = vm.createContext({
+    currentSession: 'session', chatGeneration: 1, chatRefresh: null, qewConnected: true,
+    queuedMessages: { items: [{ id: '1', prompt: 'same' }, { id: '2', prompt: 'same' }] },
+    document: { getElementById: id => id === 'queued-message-save' ? save : id === 'queued-message-close' ? close : input },
+    renderWizardModal() {}, closeWizard: () => calls.push('close'),
+    alert: message => calls.push(message), confirm: () => true,
+    loadChat: async () => calls.push('refresh'),
+    apiCall: async (verb, noun, args) => {
+      calls.push([verb, noun, ...args]);
+      return verb === 'edit' && rejectEdit ? { status: 'error', message: 'Already picked up' } : { status: 'ok' };
+    },
+  });
+  vm.runInContext(app.slice(app.indexOf('  async function refreshQueuedChat('),
+    app.indexOf('  // --- Deploy Agent Wizard ---')), context);
+  context.manageQueuedMessage({ dataset: { editQueued: '2' } });
+  assert.equal(input.value, 'same');
+  input.value = 'new text';
+  await save.click();
+  assert.deepEqual(calls.splice(0), [
+    ['edit', 'queued-message', 'session', '2', 'new text'],
+    'Could not edit queued message: Already picked up', 'refresh',
+  ]);
+  assert.equal(input.value, 'new text');
+  rejectEdit = false;
+  await save.click();
+  await context.manageQueuedMessage({ dataset: { cancelQueued: '1' } });
+  assert.deepEqual(calls, [
+    ['edit', 'queued-message', 'session', '2', 'new text'], 'close', 'focus', 'refresh',
+    ['cancel', 'queued-message', 'session', '1'], 'refresh',
+  ]);
+  context.manageQueuedMessage({ dataset: { editQueued: '2' } });
+  close.click();
+  assert.deepEqual(calls.slice(-2), ['close', 'focus']);
+});
+
+test('message sends refresh the server queue and preserve rejected or newer drafts', async () => {
   for (const scenario of ['accepted', 'rejected', 'transport failure', 'new draft', 'other session']) {
     const input = { value: 'original prompt', style: {} };
     const alerts = [];
@@ -232,7 +273,7 @@ test('message sends only queue accepted prompts and preserve rejected or newer d
       currentSession: 'ssrf', currentSessionStatus: 'idle', qewConnected: true,
       sendInFlight: false, pendingAttachments: [], chatInputCache: { ssrf: input.value },
       overrideModel: null, overrideEffort: null, overrideContext: null,
-      queuedMessages: [], chatTotal: 10,
+      chatGeneration: 1, chatRefresh: null,
       document: { getElementById: () => input },
       setConnectionState() {}, newOperationID: () => 'operation',
       clearPendingAttachments() {}, alert: message => alerts.push(message),
@@ -255,7 +296,6 @@ test('message sends only queue accepted prompts and preserve rejected or newer d
     await context.sendMessage();
     const failed = scenario === 'rejected' || scenario === 'transport failure';
     const queued = !failed && scenario !== 'other session';
-    assert.equal(context.queuedMessages.length, queued ? 1 : 0, scenario);
     assert.equal(loads, queued ? 1 : 0, scenario);
     assert.equal(input.value, scenario === 'accepted' ? '' :
       scenario === 'new draft' ? 'next prompt' : scenario === 'other session' ? 'other draft' : 'original prompt', scenario);
@@ -275,7 +315,7 @@ test('rejected review submissions retain comments and do not appear queued', asy
     apiCall: async () => ({ status: 'error', message: 'Session unavailable' }),
     localStorage: { removeItem: () => assert.fail('must retain review comments') },
     closeWizard: () => assert.fail('must keep review open'),
-    queuedMessages: [], alert: message => alerts.push(message),
+    chatGeneration: 1, alert: message => alerts.push(message),
   });
   vm.runInContext(app.slice(app.indexOf('  async function sendSessionPrompt('),
     app.indexOf('  async function sendMessage(')), context);
@@ -283,7 +323,6 @@ test('rejected review submissions retain comments and do not appear queued', asy
     app.indexOf('  async function showDiff(')), context);
   await context.submitReview();
   assert.deepEqual(alerts, ['Send error: Session unavailable']);
-  assert.equal(context.queuedMessages.length, 0);
   assert.equal(button.disabled, false);
   assert.equal(button.textContent, 'Send to agent');
 });
@@ -888,7 +927,7 @@ test('agent messages and callbacks collapse to a first-line preview without coll
       { role: 'user', content: 'human prompt' },
       { role: 'assistant', content: 'reply' },
     ],
-    lastSubagents: [], lastActivity: [], lastTodos: null, expandedTodos: false, queuedMessages: [], chatTotal: 4,
+    lastSubagents: [], lastActivity: [], lastTodos: null, expandedTodos: false, queuedMessages: { items: [] }, chatTotal: 4,
     currentSession: 'receiver-id', currentSessionNick: '', currentSessionName: 'receiver', currentSessionStatus: 'idle',
     thoughtMode: 'Hidden', userLabel: 'you', userPhoto: 'data:image/png;base64,AAAA',
     lastChatHTML: '', chatForceScrollBottom: false,
@@ -897,6 +936,7 @@ test('agent messages and callbacks collapse to a first-line preview without coll
     truncateActivityContent: text => text.split('\n')[0],
     formatContent: text => text.replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
     escapeHtml: text => text.replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
+    escapeAttr: text => text,
     ensureChatScrollable() {},
   });
   const source = app.slice(app.indexOf('  function renderTodos('), app.indexOf('  // --- Attachments ---'));
@@ -929,7 +969,7 @@ test('agent messages and callbacks collapse to a first-line preview without coll
   ];
   context.currentSessionStatus = 'working';
   context.lastActivity = [{ type: 'tool_use', summary: 'live tool' }];
-  context.queuedMessages = [{ content: 'queued follow-up', since: context.chatConversation.length }];
+  context.queuedMessages = { items: [{ id: '42', prompt: 'queued follow-up' }] };
   for (const [mode, current, full, past] of [
     ['Hidden', false, false, false],
     ['Compact', true, false, false],
@@ -1762,6 +1802,7 @@ function browser({ stableReconcile = false, reconcileRevision = 1, pushFirst = t
   let timerID = 0;
   let history = { conversation: [], total: 0 };
   let report = {};
+  let queue;
   let pending = null;
   let rejectNext = false;
   const elements = new Map();
@@ -1809,7 +1850,8 @@ function browser({ stableReconcile = false, reconcileRevision = 1, pushFirst = t
       }
       return Promise.resolve(response);
     },
-    optionalCall: async () => null,
+    optionalCall: async (verb, noun, args) => verb === 'activity' && args.includes('--queue') && queue
+      ? { status: 'ok', data: { activity: [], queue } } : null,
     supportsTodos: agent => agent === 'copilot' || agent === 'opencode',
     syncTodosToggle() {},
     syncSchedulesToggle() {},
@@ -1828,7 +1870,8 @@ function browser({ stableReconcile = false, reconcileRevision = 1, pushFirst = t
   const attention = source.slice(source.indexOf('  function attentionLabel('), source.indexOf('  function toggleWorkstream('));
   const chat = source.slice(source.indexOf('  function renderAttentionBanner('), source.indexOf('  // mergeRecentHistory'));
   const polling = source.slice(source.indexOf('  // --- Polling ---'), source.indexOf('  // --- Helpers ---'));
-  vm.runInContext(`${state}\n${ack}\n${dashboard}\n${attention}\n${chat}\n${polling}
+  const queueRefresh = source.slice(source.indexOf('  async function refreshQueuedChat('), source.indexOf('  function manageQueuedMessage('));
+  vm.runInContext(`${state}\n${ack}\n${dashboard}\n${attention}\n${chat}\n${queueRefresh}\n${polling}
     globalThis.controls = {
       loadChat, loadDashboard, connectPushStream, startChatPoll, startDashboardPoll,
       resolveAttention,
@@ -1849,11 +1892,12 @@ function browser({ stableReconcile = false, reconcileRevision = 1, pushFirst = t
         lastDashboardData = { rows: [['session', 'Agent', '', 'ready', 'mp']] };
       },
       dashboardHTML() { return document.getElementById('dash-content').innerHTML; },
-      panels() { return { currentSessionStatus, lastActivity, lastSchedules, allSubagents }; }
+      panels() { return { currentSessionStatus, lastActivity, lastSchedules, allSubagents, queuedMessages }; }
     };`, context);
   return {
     ...context.controls, calls, rendered, sockets, socketMessages, notifications, errors,
     report(value) { report = value; },
+    queue(value) { queue = value; },
     banner() { return elements.get('chat-attention'); },
     history(content) {
       history = {
@@ -1966,6 +2010,25 @@ test('attention popovers retain the session name and tolerate unavailable sound'
   backgroundAlerts = true;
   await context.showNotification('Deploy', 'session', 'Needs action', 'Sign in.');
   assert.equal(warnings.length, 3, 'Web Push prevents duplicate system notifications');
+});
+
+test('a fresh conversation loads its queued messages and updates them without a transcript change', async () => {
+  const page = browser({ stableReconcile: true });
+  page.navigate('session');
+  page.history('last reply');
+  page.queue({ items: [{ id: '42', prompt: 'pending after reload' }] });
+  await page.loadChat();
+  assert.equal(page.panels().queuedMessages.items[0].prompt, 'pending after reload');
+  const socket = page.openSocket();
+  const release = page.blockNext();
+  const inFlight = page.loadChat();
+  page.queue({ items: [] });
+  socket.onmessage({ data: JSON.stringify({ event: 'chat_queue', session_id: 'session' }) });
+  release();
+  await inFlight;
+  await new Promise(setImmediate);
+  assert.equal(page.panels().queuedMessages.items.length, 0);
+  assert.equal(page.calls.filter(call => call.verb === 'history').length, 1);
 });
 
 test('unchanged reconcile polls do not fetch history or change the transcript', async () => {

@@ -16,6 +16,7 @@ const (
 	EventChatStatus           = "chat_status"
 	EventChatSubagent         = "chat_subagent"
 	EventChatSchedule         = "chat_schedule"
+	EventChatQueue            = "chat_queue"
 	EventChatUserNotification = "chat_user_notification"
 )
 
@@ -614,6 +615,7 @@ type ActivityEvent struct {
 type SessionActivityData struct {
 	SessionID string `json:"session_id"`
 	Todos     bool   `json:"todos,omitempty"`
+	Queue     bool   `json:"queue,omitempty"`
 }
 
 type SessionTodo struct {
@@ -632,6 +634,24 @@ type SessionActivityResponse struct {
 	SessionID string          `json:"session_id"`
 	Activity  []ActivityEvent `json:"activity"`
 	Todos     *SessionTodos   `json:"todos,omitempty"`
+	Queue     *QueuedMessages `json:"queue,omitempty"`
+}
+
+type QueuedMessage struct {
+	ID        int64  `json:"id,string"`
+	Prompt    string `json:"prompt"`
+	Truncated bool   `json:"truncated,omitempty"`
+}
+
+type QueuedMessages struct {
+	Items []QueuedMessage `json:"items"`
+	More  bool            `json:"more,omitempty"`
+}
+
+type QueuedMessageMutation struct {
+	SessionID string `json:"session_id"`
+	ID        int64  `json:"id,string"`
+	Prompt    string `json:"prompt,omitempty"`
 }
 
 // CheckAgentsResponse is returned by check_agents.

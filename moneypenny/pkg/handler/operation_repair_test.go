@@ -174,6 +174,62 @@ func TestContinueReplayRepairReturnsReloadedQueuedMetadata(t *testing.T) {
 	}
 }
 
+func TestManagePendingMessagesByID(t *testing.T) {
+	h, s, sessionID := newOperationRepairHandler(t)
+	ctx := context.Background()
+	const other = "22222222-2222-4222-8222-222222222222"
+	if err := s.CreateSession(&store.Session{SessionID: other, Name: "Other", Agent: "copilot", Path: "."}); err != nil {
+		t.Fatal(err)
+	}
+	call := func(method string, data any, status string) any {
+		t.Helper()
+		raw, err := json.Marshal(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp := h.Handle(ctx, &envelope.Command{Method: method, Data: raw})
+		if resp.Status != status {
+			t.Fatalf("%s: got %+v, want %s", method, resp, status)
+		}
+		return resp.Data
+	}
+	for _, id := range []string{"first", "second"} {
+		call("queue_prompt", envelope.ContinueSessionData{SessionID: sessionID, Prompt: "same text", OperationID: id, Model: "custom"}, envelope.StatusSuccess)
+	}
+	if err := s.QueuePrompt(sessionID, "internal callback", "", "", "", "callback"); err != nil {
+		t.Fatal(err)
+	}
+	queue := func() []envelope.QueuedMessage {
+		return call("get_session_activity", envelope.SessionActivityData{SessionID: sessionID, Queue: true},
+			envelope.StatusSuccess).(envelope.SessionActivityResponse).Queue.Items
+	}
+	items := queue()
+	if len(items) != 2 || items[0].ID == items[1].ID || items[0].Prompt != "same text" || items[1].Prompt != "same text" {
+		t.Fatalf("unexpected queue: %+v", items)
+	}
+	call("edit_queued_prompt", envelope.QueuedMessageMutation{SessionID: sessionID, ID: items[1].ID, Prompt: "edited text"}, envelope.StatusSuccess)
+	call("cancel_queued_prompt", envelope.QueuedMessageMutation{SessionID: other, ID: items[0].ID}, envelope.StatusError)
+	call("cancel_queued_prompt", envelope.QueuedMessageMutation{SessionID: sessionID, ID: items[0].ID}, envelope.StatusSuccess)
+	for _, method := range []string{"continue_session", "queue_prompt"} {
+		call(method, envelope.ContinueSessionData{SessionID: sessionID, Prompt: "same text", OperationID: "first", Model: "custom"}, envelope.StatusError)
+	}
+	if got := queue(); len(got) != 1 || got[0].ID != items[1].ID || got[0].Prompt != "edited text" {
+		t.Fatalf("queue after mutations: %+v", got)
+	}
+	group, err := s.DrainQueueGroup(sessionID)
+	if err != nil || len(group) != 1 || group[0].Prompt != "edited text" || group[0].Model != "custom" || group[0].OperationID != "second" {
+		t.Fatalf("drained edited message: %+v, %v", group, err)
+	}
+	call("edit_queued_prompt", envelope.QueuedMessageMutation{SessionID: sessionID, ID: items[1].ID, Prompt: "too late"}, envelope.StatusError)
+	if got := queue(); len(got) != 0 {
+		t.Fatalf("operator queue after claim: %+v", got)
+	}
+	group, err = s.DrainQueueGroup(sessionID)
+	if err != nil || len(group) != 1 || group[0].Source != "callback" {
+		t.Fatalf("internal queue was changed: %+v, %v", group, err)
+	}
+}
+
 func TestQueuePromptRepairsFailedOperationWithoutDuplicateRow(t *testing.T) {
 	h, s, sessionID := newOperationRepairHandler(t)
 	data := envelope.ContinueSessionData{SessionID: sessionID, Prompt: "retry me", OperationID: "repair-queue"}

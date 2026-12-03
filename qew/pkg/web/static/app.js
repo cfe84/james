@@ -25,7 +25,7 @@
   let overrideModel = '';   // temporary per-conversation model override ('' = default)
   let overrideEffort = '';  // temporary per-conversation effort override ('' = default)
   let overrideContext = ''; // temporary per-conversation context-tier override ('' = default)
-  let queuedMessages = []; // optimistic messages not yet confirmed by server
+  let queuedMessages = { items: [] };
   // Chat history pagination state (mirrors hem/pkg/ui/chat.go). chatConversation
   // holds ONLY server turns (queued messages are tracked separately above).
   let chatConversation = [];   // merged server turns: older (scroll-loaded) + recent (latest poll)
@@ -1285,7 +1285,7 @@
     chatInput.focus();
     chatNavMode = false;
     lastChatHTML = '';
-    queuedMessages = [];
+    queuedMessages = { items: [] };
     chatConversation = [];
     chatRecentCount = 0;
     chatTotal = 0;
@@ -1441,7 +1441,7 @@
               currentSessionStatus === 'working' && Date.now() >= nextTodoRead) loadChat();
         }, Math.max(0, nextTodoRead - Date.now()));
       }
-      calls.push(optionalCall('activity', 'session', readTodos ? [currentSession, '--todos'] : [currentSession],
+      calls.push(optionalCall('activity', 'session', readTodos ? [currentSession, '--todos', '--queue'] : [currentSession, '--queue'],
         readTodos ? 2500 : undefined));
       let [histResp, showResp, schedResp, subsResp, actResp] = await Promise.all(calls);
       // Bail out if the user navigated to a different session while we awaited;
@@ -1555,6 +1555,7 @@
       if (actResp && actResp.status === 'ok' && actResp.data && actResp.data.activity) {
         activity = actResp.data.activity;
       }
+      if (Array.isArray(actResp?.data?.queue?.items)) queuedMessages = actResp.data.queue;
       if (currentSessionStatus !== 'working') {
         lastTodos = null;
         nextTodoRead = 0;
@@ -1784,43 +1785,8 @@
     const subagents = lastSubagents;
     const activity = lastActivity;
 
-    // Remove queued (optimistic) messages once the server has the real turn.
-    // Each optimistic message is anchored to the server turn count at the moment
-    // it was queued (qm.since). We only match it against server turns that
-    // arrived *after* that anchor, so a prompt that was queued behind a busy
-    // agent and only materialized as a real turn several turns later is still
-    // reconciled (a fixed recent-window would have lost it, leaving a duplicate),
-    // while a freshly-queued message that merely repeats older text is never
-    // wrongly dropped (older turns precede the anchor). Consumed indices are
-    // tracked so two identical optimistic messages don't both match one turn.
-    const consumedTurns = new Set();
-    queuedMessages = queuedMessages.filter(qm => {
-      const sinceCount = chatTotal - (qm.since || 0);
-      if (sinceCount <= 0) return true;
-      const start = Math.max(0, chatConversation.length - sinceCount);
-      // The optimistic copy carries a display suffix (e.g. " 📎×1") that the
-      // server never persists; when attachments are present the server instead
-      // appends a "[Attached files: …]" addendum to the same base prompt. Match
-      // on the base prompt (qm.core) so an attachment send still reconciles —
-      // otherwise the queued copy would linger alongside the real turn.
-      const core = qm.core != null ? qm.core : qm.content;
-      const matchesTurn = (content) =>
-        content === qm.content ||
-        content === core ||
-        content.startsWith(core + '\n\n[Attached files:');
-      for (let i = start; i < chatConversation.length; i++) {
-        if (consumedTurns.has(i)) continue;
-        const st = chatConversation[i];
-        if (st.role === 'user' && matchesTurn(st.content)) {
-          consumedTurns.add(i);
-          return false;
-        }
-      }
-      return true;
-    });
-
     const hasIndicators = (currentSessionStatus === 'working') || (subagents && subagents.length > 0);
-    if (serverTurns.length === 0 && queuedMessages.length === 0 && !hasIndicators) {
+    if (serverTurns.length === 0 && queuedMessages.items.length === 0 && !hasIndicators) {
       if (lastChatHTML === '__empty__') return;
       lastChatHTML = '__empty__';
       container.innerHTML = '<div class="empty-state">No messages yet</div>';
@@ -1937,14 +1903,19 @@
         html += `<div class="msg working-indicator">🕴️ ${spyVerb}</div>`;
       }
     }
-    // Show queued (optimistic) messages after the current run's activity.
-    for (const qm of queuedMessages) {
+    // Show pending messages after the current run's activity.
+    for (const qm of queuedMessages.items) {
       html += withFace(humanFace, `
         <div class="msg">
           <div class="msg-role user">⏳ ${escapeHtml(userLabel)} <span style="color:var(--muted);font-weight:normal">[Queued]</span></div>
-          <div class="msg-content">${formatContent(qm.content)}</div>
+          <div class="msg-content">${formatContent(qm.prompt)}${qm.truncated ? '<p>Preview only: message too large to edit.</p>' : ''}</div>
+          <div class="queued-message-actions">
+            ${qm.truncated ? '' : `<button type="button" class="btn-muted" data-edit-queued="${escapeAttr(qm.id)}">Edit</button>`}
+            <button type="button" class="btn-muted" data-cancel-queued="${escapeAttr(qm.id)}">Cancel</button>
+          </div>
         </div>`);
     }
+    if (queuedMessages.more) html += '<div class="msg system-note">More messages are queued.</div>';
     // Subagents.
     if (subagents && subagents.length > 0) {
       for (let si = 0; si < subagents.length; si++) {
@@ -2342,6 +2313,7 @@
     if ((!text && !hasAttachments) || !currentSession || !qewConnected) return;
     if (sendInFlight) return;
     const sessionID = currentSession;
+    const generation = chatGeneration;
 
     // Idle-only gating for attachments (v1): the agent must not be busy.
     if (hasAttachments && currentSessionStatus === 'working') {
@@ -2367,25 +2339,82 @@
       for (const p of attachmentPaths) args.push('--attachment', p);
       args.push(promptText);
       await sendSessionPrompt(args);
-      if (currentSession !== sessionID) return;
+      if (currentSession !== sessionID || chatGeneration !== generation) return;
       if (input.value === draft) {
         input.value = '';
         input.style.height = 'auto';
         delete chatInputCache[sessionID];
       }
-      // Track as queued and re-render.
-      const labelSuffix = hasAttachments ? ` 📎×${attachmentPaths.length}` : '';
-      queuedMessages.push({ content: promptText + labelSuffix, core: promptText, since: chatTotal });
       clearPendingAttachments();
       chatForceScrollBottom = true; // reveal the new message even if scrolled up
       lastChatHTML = ''; // force re-render
-      await loadChat();
+      await refreshQueuedChat(sessionID, generation);
     } catch (e) {
       alert('Send error: ' + e.message);
     } finally {
       sendInFlight = false;
       setConnectionState(qewConnected);
     }
+  }
+
+  async function refreshQueuedChat(sessionID, generation) {
+    // An in-flight snapshot may predate the change.
+    if (chatRefresh) await chatRefresh;
+    if (currentSession === sessionID && chatGeneration === generation) await loadChat();
+  }
+
+  function manageQueuedMessage(button) {
+    const editing = button.dataset.editQueued !== undefined;
+    const item = queuedMessages.items.find(qm => qm.id === (editing ? button.dataset.editQueued : button.dataset.cancelQueued));
+    if (!item || (editing && item.truncated) || !qewConnected) return;
+    const sessionID = currentSession;
+    const generation = chatGeneration;
+    const current = () => currentSession === sessionID && chatGeneration === generation;
+    const closeEditor = () => {
+      closeWizard();
+      if (current()) document.getElementById('chat-input').focus();
+    };
+    const change = async (control, prompt) => {
+      if (!current() || !qewConnected || control.disabled) return;
+      control.disabled = true;
+      try {
+        const args = [sessionID, item.id];
+        if (editing) args.push(prompt);
+        const resp = await apiCall(editing ? 'edit' : 'cancel', 'queued-message', args);
+        if (resp.status !== 'ok') throw new Error(resp.message || 'Request rejected');
+        if (editing && control.isConnected && current()) {
+          closeEditor();
+        }
+      } catch (error) {
+        if (current()) alert(`Could not ${editing ? 'edit' : 'cancel'} queued message: ${error.message}`);
+      } finally {
+        control.disabled = false;
+        await refreshQueuedChat(sessionID, generation);
+      }
+    };
+    if (!editing) {
+      if (confirm('Cancel this queued message?')) return change(button);
+      return;
+    }
+    renderWizardModal(`
+      <h3>Edit queued message</h3>
+      <label for="queued-message-text">Message</label>
+      <textarea id="queued-message-text" rows="6"></textarea>
+      <div class="modal-actions">
+        <button type="button" class="btn-muted" id="queued-message-close">Close</button>
+        <button type="button" class="btn" id="queued-message-save">Save</button>
+      </div>`);
+    const input = document.getElementById('queued-message-text');
+    input.value = item.prompt;
+    document.getElementById('queued-message-close').addEventListener('click', closeEditor);
+    const save = document.getElementById('queued-message-save');
+    save.addEventListener('click', () => {
+      if (!input.value.trim()) {
+        alert('A message is required.');
+        return;
+      }
+      return change(save, input.value);
+    });
   }
 
   // --- Deploy Agent Wizard ---
@@ -4011,15 +4040,17 @@
     const overallEl = document.getElementById('diff-overall');
     const overall = overallEl ? overallEl.value : '';
     const prompt = buildReviewPrompt(overall);
+    const sessionID = currentSession;
+    const generation = chatGeneration;
     const btn = document.getElementById('diff-send-submit');
     if (btn) { btn.disabled = true; btn.textContent = 'Sending...'; }
     try {
-      await sendSessionPrompt([currentSession, '--async', prompt]);
-      localStorage.removeItem(pendingCommentsStorageKey(currentSession));
+      await sendSessionPrompt([sessionID, '--async', prompt]);
+      if (currentSession !== sessionID || chatGeneration !== generation) return;
+      localStorage.removeItem(pendingCommentsStorageKey(sessionID));
       closeWizard();
-      queuedMessages.push({ content: prompt, since: chatTotal });
       lastChatHTML = '';
-      await loadChat();
+      await refreshQueuedChat(sessionID, generation);
     } catch (e) {
       alert('Send error: ' + e.message);
       if (btn) { btn.disabled = false; btn.textContent = 'Send to agent'; }
@@ -7138,6 +7169,10 @@
         if (currentSession) loadChat(); else loadDashboard();
         return;
       }
+      if (msg.event === 'chat_queue') {
+        if (currentSession && msg.session_id === currentSession) refreshQueuedChat(currentSession, chatGeneration);
+        return;
+      }
       if (msg.event === 'session_attention' && msg.session_id && currentSession && msg.session_id !== currentSession) {
         loadAttention(msg.session_id);
         return;
@@ -7585,7 +7620,11 @@
     renderChat(false);
   });
   document.getElementById('schedules-toggle').addEventListener('click', openSchedulesModal);
-  document.getElementById('chat-messages').addEventListener('click', event => deleteArtifact(event, currentSession));
+  document.getElementById('chat-messages').addEventListener('click', event => {
+    const queueButton = event.target.closest('[data-edit-queued], [data-cancel-queued]');
+    if (queueButton) manageQueuedMessage(queueButton);
+    else deleteArtifact(event, currentSession);
+  });
   syncThoughtsToggle();
   syncTodosToggle();
   syncSchedulesToggle([]);

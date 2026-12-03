@@ -1,6 +1,9 @@
 package commands
 
 func init() {
+	CommandHelp["activity session"] += "\n  --queue            Include pending operator messages"
+	CommandHelp["edit queued-message"] = "Usage: hem edit queued-message SESSION_ID ID TEXT\n\nReplaces the text of one pending operator message."
+	CommandHelp["cancel queued-message"] = "Usage: hem cancel queued-message SESSION_ID ID\n\nRemoves one pending operator message."
 	CommandHelp["update category"] = "Usage: hem update category --name NAME [--display=true|false] [--override-filter=true|false]\n\nSets shared Qew category defaults. Display defaults to true. Override filter defaults to false and reveals excluded sessions with unresolved attention requests. Omitted settings are preserved. Empty --name= targets Uncategorized, including No project."
 	CommandHelp["reorder project"] = "Usage: hem reorder project --order='[\"PROJECT_ID\",...]'\n\nSaves project display order within categories. Supply every current project ID exactly once. Category assignments are unchanged."
 	CommandHelp["reorder category"] = "Usage: hem reorder category --order='[\"CATEGORY\",...,\"\"]'\n\nSaves category display order. Supply every current category exactly once, including empty-name Uncategorized. Other category settings are preserved."

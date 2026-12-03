@@ -221,6 +221,8 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request) {
 func (s *Server) logRequest(transport string, req Request) {
 	if req.Verb == "resolve" && req.Noun == "questionnaire" {
 		s.vlog.Printf("%s: resolve questionnaire", transport)
+	} else if req.Verb == "edit" && req.Noun == "queued-message" {
+		s.vlog.Printf("%s: edit queued-message", transport)
 	} else {
 		s.vlog.Printf("%s: %s %s %v", transport, req.Verb, req.Noun, req.Args)
 	}
