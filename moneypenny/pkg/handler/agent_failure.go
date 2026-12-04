@@ -20,6 +20,9 @@ func agentFailureMessage(params agent.RunParams, err error) string {
 	var failure *agent.OpenCodeFailure
 	if errors.As(err, &failure) {
 		switch failure.Category {
+		case "session_setup":
+			title = "Agent failed: OpenCode setup"
+			action = "Check the installed OpenCode CLI and its session metadata on the Moneypenny. If using OpenCode v2 with a reasoning effort, select an explicit model."
 		case "authentication":
 			title = "Agent failed: authentication"
 			action = "Check this provider's credentials or select another configured provider/model before retrying."

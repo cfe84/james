@@ -326,6 +326,7 @@ type RunParams struct {
 	// underlying session. OpenCode generates this value after its first run.
 	AgentSessionID    string
 	openCodeDirectory string
+	openCodeV2        bool
 	// NoPersistTurns suppresses persisting the run's thinking/intermediate-text
 	// events as conversation turns. Used by distillation, which runs the agent
 	// purely to maintain memory and must not pollute the live transcript.
@@ -433,6 +434,12 @@ func (r *Runner) RunOneShot(ctx context.Context, params RunParams) (string, erro
 		return "", err
 	}
 
+	env := PrependToPath(withEnvironment(os.Environ(), params.Environment), filepath.Dir(agentPath))
+	if params.Agent == "opencode" && params.Effort != "" {
+		if err := configureOpenCodeCLI(ctx, &params, agentPath, env); err != nil {
+			return "", err
+		}
+	}
 	inv := buildOneShotArgs(params)
 	if inv.cleanup != nil {
 		defer inv.cleanup()
@@ -442,8 +449,6 @@ func (r *Runner) RunOneShot(ctx context.Context, params RunParams) (string, erro
 	if params.Path != "" {
 		cmd.Dir = params.Path
 	}
-	env := withEnvironment(os.Environ(), params.Environment)
-	env = PrependToPath(env, filepath.Dir(agentPath))
 	env = append(env, inv.env...)
 	if params.Agent == "opencode" {
 		var cleanup func()
@@ -504,18 +509,22 @@ func (r *Runner) Run(ctx context.Context, params RunParams) (*Result, error) {
 	if params.Agent == "opencode" && params.Resume && params.AgentSessionID == "" {
 		return nil, &OpenCodeFailure{Cause: errOpenCodeSessionMissing, Category: "session_not_found", ErrorName: "none", Resumed: true, LastEventType: "none"}
 	}
-	if params.Agent == "opencode" && params.Resume && params.AgentSessionID != "" {
+	if params.Agent == "opencode" && (params.Resume || params.Effort != "") {
 		lookupCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		directory, lookupErr := openCodeSessionDirectory(lookupCtx, agentPath, params.AgentSessionID, params.Path, env)
+		lookupErr := configureOpenCodeCLI(lookupCtx, &params, agentPath, env)
+		if lookupErr == nil && params.Resume {
+			params.openCodeDirectory, lookupErr = openCodeSessionDirectory(lookupCtx, agentPath, params.AgentSessionID, params.Path, env, params.openCodeV2)
+		}
 		cancel()
 		if errors.Is(lookupErr, errOpenCodeSessionMissing) {
 			return nil, &OpenCodeFailure{Cause: lookupErr, Category: "session_not_found", ErrorName: "none", Resumed: true, LastEventType: "none"}
 		}
 		if lookupErr != nil {
-			return nil, fmt.Errorf("locating opencode session directory: %w", lookupErr)
+			return nil, &OpenCodeFailure{Cause: lookupErr, Category: "session_setup", Resumed: params.Resume, ErrorName: "none", LastEventType: "none"}
 		}
-		params.openCodeDirectory = directory
-		r.vlog.Printf("opencode resume: session=%s directory_differs=%t", params.SessionID, params.Path != "" && filepath.Clean(params.Path) != directory)
+		if params.Resume {
+			r.vlog.Printf("opencode resume: session=%s directory_differs=%t", params.SessionID, params.Path != "" && filepath.Clean(params.Path) != params.openCodeDirectory)
+		}
 		inv = buildArgs(params)
 	}
 	if params.Agent == "opencode" {
@@ -529,6 +538,9 @@ func (r *Runner) Run(ctx context.Context, params RunParams) (*Result, error) {
 	cmd := agentCommand(ctx, agentPath, inv.args...)
 	if params.Path != "" {
 		cmd.Dir = params.Path
+	}
+	if params.openCodeV2 && params.openCodeDirectory != "" {
+		cmd.Dir = params.openCodeDirectory
 	}
 	cmd.Env = env
 	if inv.stdin != "" {
@@ -1638,13 +1650,7 @@ func buildCopilotOneShotArgs(params RunParams) agentInvocation {
 }
 
 func buildOpenCodeOneShotArgs(params RunParams) agentInvocation {
-	args := []string{"run"}
-	if params.Model != "" {
-		args = append(args, "--model", params.Model)
-	}
-	if params.Effort != "" {
-		args = append(args, "--variant", params.Effort)
-	}
+	args := appendOpenCodeModelArgs([]string{"run"}, params)
 	if params.Yolo {
 		args = append(args, "--auto")
 	}
@@ -1656,16 +1662,11 @@ func buildOpenCodeArgs(params RunParams) agentInvocation {
 	args := []string{"run", "--format", "json", "--thinking"}
 	if params.Resume && params.AgentSessionID != "" {
 		args = append(args, "--session", params.AgentSessionID)
-		if params.openCodeDirectory != "" {
+		if params.openCodeDirectory != "" && !params.openCodeV2 {
 			args = append(args, "--dir", params.openCodeDirectory)
 		}
 	}
-	if params.Model != "" {
-		args = append(args, "--model", params.Model)
-	}
-	if params.Effort != "" {
-		args = append(args, "--variant", params.Effort)
-	}
+	args = appendOpenCodeModelArgs(args, params)
 	if params.Yolo {
 		args = append(args, "--auto")
 	}
@@ -1675,6 +1676,21 @@ func buildOpenCodeArgs(params RunParams) agentInvocation {
 	args = append(args, "--")
 	args = append(args, params.Prompt)
 	return agentInvocation{args: args}
+}
+
+func appendOpenCodeModelArgs(args []string, params RunParams) []string {
+	if params.Model != "" {
+		model := params.Model
+		if params.openCodeV2 && params.Effort != "" {
+			model, _, _ = strings.Cut(model, "#")
+			model += "#" + params.Effort
+		}
+		args = append(args, "--model", model)
+	}
+	if params.Effort != "" && !params.openCodeV2 {
+		args = append(args, "--variant", params.Effort)
+	}
+	return args
 }
 
 func buildClaudeArgs(params RunParams) agentInvocation {

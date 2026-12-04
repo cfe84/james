@@ -253,6 +253,10 @@ Moneypenny supports multiple agent types:
   JSON configuration are preserved. One-shot instructions use isolated temporary
   files. Preparation errors fail the run explicitly. Rules still occupy model
   system context; existing instruction-prefixed history is not rewritten.
+  Resumes use the original OpenCode session directory. For v2, James resolves
+  it via the session metadata API and uses it as the process working directory.
+  Reasoning effort on v2 requires an explicit model and is sent as `provider/model#effort`.
+  Metadata lookup failures are reported as setup errors rather than model failures.
 
 The copilot prompt is delivered on stdin rather than as an inline `-p` value. On Windows, npm installs `copilot` as a `.cmd`/`.ps1` batch shim that Go runs through `cmd.exe`, which truncates the command line at the first newline — a multi-line `-p` prompt loses everything after its first line (observed as agents receiving only the first line of review comments). Copilot reads its prompt from a non-TTY stdin when `-p` is omitted, so piping the prompt sidesteps argv entirely and preserves multi-line content (also avoids the Windows ~32KB argv limit). The `@file` form is not usable — copilot treats `@` as an attachment, not prompt text.
 

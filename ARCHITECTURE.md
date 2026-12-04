@@ -1741,12 +1741,15 @@ events. Unlike the other backends, OpenCode generates its own `ses_...`
 session ID; the runner extracts that ID from the stream and persists it in
 `sessions.agent_session_id` before a subsequent continuation or custom
 compaction. New OpenCode runs therefore omit `--session`, while resumed runs
-pass the stored ID with `--session`. On resume, the runner queries only that
-session's `directory` field through `opencode db` and passes it explicitly
-as `--dir`. OpenCode can otherwise persist a completed answer while its CLI
+pass the stored ID with `--session`. On resume, the runner probes the CLI major
+version. For v1 it queries the session's `directory` through `opencode db` and
+passes `--dir`. For v2 it reads `data.location.directory` from
+`opencode api session.get` and sets the process working directory. V2 also
+uses `provider/model#effort` in place of `--variant`. OpenCode can otherwise persist a completed answer while its CLI
 event subscription emits nothing and never exits when the James working path
 differs from the directory bound to the original session. A missing session
-enters the existing lost-session recovery; lookup errors fail explicitly.
+enters the existing lost-session recovery; other lookup errors fail as setup
+errors without logging metadata or process output.
 Resumption retains the OpenCode session's original directory even if the
 James session path was later edited; migrating work to a different directory
 requires a fresh agent-side session.
