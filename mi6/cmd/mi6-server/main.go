@@ -43,6 +43,7 @@ func main() {
 	flag.Parse()
 
 	// Resolve listen address: --listen > --port > PORT env > default.
+
 	if *listenAddr == "" {
 		p := *port
 		if p == "" {
