@@ -125,15 +125,16 @@ func TestBroadcastSkipsFullChannels(t *testing.T) {
 	}
 
 	// Broadcast should not block
-	done := make(chan struct{})
+	done := make(chan int, 1)
 	go func() {
-		m.Broadcast("s1", sender.ID, []byte("overflow"))
-		close(done)
+		done <- m.Broadcast("s1", sender.ID, []byte("overflow"))
 	}()
 
 	select {
-	case <-done:
-		// good, did not block
+	case dropped := <-done:
+		if dropped != 1 {
+			t.Fatalf("dropped %d forwards, want 1", dropped)
+		}
 	case <-time.After(time.Second):
 		t.Fatal("Broadcast blocked on full channel")
 	}

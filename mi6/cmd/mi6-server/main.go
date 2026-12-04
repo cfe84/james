@@ -3,10 +3,12 @@ package main
 import (
 	"context"
 	"crypto"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
 	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -23,7 +25,7 @@ import (
 )
 
 const (
-	handshakeTimeout = 10 * time.Second
+	handshakeTimeout         = 10 * time.Second
 	maxConcurrentConnections = 1000
 )
 
@@ -33,6 +35,7 @@ var Version = "dev"
 func main() {
 	port := flag.String("port", "", "port to listen on (overrides PORT env, default 7007)")
 	listenAddr := flag.String("listen", "", "TCP address to listen on (overrides --port)")
+	metricsAddr := flag.String("metrics-listen", "", "private HTTP address for /metrics (disabled if empty)")
 	authorizedKeysPath := flag.String("authorized-keys", "", "path to OpenSSH authorized_keys file (required)")
 	adminKeysPath := flag.String("admin-keys", "", "path to admin_keys file (defaults to admin_keys in same dir as authorized-keys)")
 	serverKeyPath := flag.String("server-key", "", "path to server SSH private key (auto-generated if missing)")
@@ -153,6 +156,23 @@ func main() {
 	}
 	log.Printf("Listening on %s", ln.Addr())
 
+	connSem := make(chan struct{}, maxConcurrentConnections)
+	var metrics *relayMetrics
+	var metricsServer *http.Server
+	if *metricsAddr != "" {
+		metricsListener, err := net.Listen("tcp", *metricsAddr)
+		if err != nil {
+			log.Fatalf("Failed to listen for metrics on %s: %v", *metricsAddr, err)
+		}
+		metrics, metricsServer = newMetricsServer(connSem)
+		log.Printf("Metrics listening on %s", metricsListener.Addr())
+		go func() {
+			if err := metricsServer.Serve(metricsListener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				log.Printf("Metrics server stopped: %v", err)
+			}
+		}()
+	}
+
 	// Graceful shutdown on SIGINT/SIGTERM.
 	ctx, cancel := context.WithCancel(context.Background())
 	shutdown := make(chan os.Signal, 1)
@@ -165,10 +185,12 @@ func main() {
 		log.Printf("Shutting down...")
 		cancel()
 		ln.Close()
+		if metricsServer != nil {
+			if err := metricsServer.Close(); err != nil {
+				log.Printf("Closing metrics server: %v", err)
+			}
+		}
 	}()
-
-	// Connection semaphore to limit concurrent connections.
-	connSem := make(chan struct{}, maxConcurrentConnections)
 
 	// Accept loop.
 	for {
@@ -183,10 +205,16 @@ func main() {
 			break
 		}
 
-		// Rate limit: block if too many concurrent connections.
+		if metrics != nil {
+			metrics.connections.Inc()
+		}
+		// Reject connections above the concurrent limit.
 		select {
 		case connSem <- struct{}{}:
 		default:
+			if metrics != nil {
+				metrics.rejected.Inc()
+			}
 			log.Printf("Connection limit reached, rejecting %s", conn.RemoteAddr())
 			conn.Close()
 			continue
@@ -202,7 +230,7 @@ func main() {
 		go func(conn net.Conn) {
 			defer wg.Done()
 			defer func() { <-connSem }()
-			handleConnection(ctx, conn, serverSigner, serverPubKey, getAuthorizedKeys, getAdminKeys, *authorizedKeysPath, reloadAuthorizedKeys, manager)
+			handleConnection(ctx, conn, serverSigner, serverPubKey, getAuthorizedKeys, getAdminKeys, *authorizedKeysPath, reloadAuthorizedKeys, manager, metrics)
 		}(conn)
 	}
 
@@ -220,6 +248,7 @@ func handleConnection(
 	authorizedKeysPath string,
 	reloadAuthorizedKeys func(),
 	manager *session.Manager,
+	metrics *relayMetrics,
 ) {
 	remoteAddr := conn.RemoteAddr().String()
 	log.Printf("New connection from %s", remoteAddr)
@@ -228,13 +257,20 @@ func handleConnection(
 	conn.SetDeadline(time.Now().Add(handshakeTimeout))
 
 	// Handshake with mutual authentication.
-	secureConn, pubKey, err := transport.ServerHandshake(transport.ServerHandshakeParams{
+	params := transport.ServerHandshakeParams{
 		Conn:           conn,
 		Signer:         serverSigner,
 		PubKey:         serverPubKey,
 		AuthorizedKeys: getAuthorizedKeys(),
-	})
+	}
+	if metrics != nil {
+		params.ObserveGzip = metrics.observeGzip
+	}
+	secureConn, pubKey, err := transport.ServerHandshake(params)
 	if err != nil {
+		if metrics != nil {
+			metrics.handshakeFailures.Inc()
+		}
 		log.Printf("Handshake failed for %s: %v", remoteAddr, err)
 		conn.Close()
 		return
@@ -312,6 +348,10 @@ func handleConnection(
 				log.Printf("Write error for client %s: %v", client.ID, err)
 				return
 			}
+			if metrics != nil {
+				metrics.outFrames.Inc()
+				metrics.outBytes.Add(float64(len(data)))
+			}
 		}
 	}()
 
@@ -345,7 +385,14 @@ func handleConnection(
 
 		switch msg.Type {
 		case protocol.MsgData:
-			manager.Broadcast(sessionID, client.ID, msg.Payload)
+			dropped := manager.Broadcast(sessionID, client.ID, msg.Payload)
+			if metrics != nil {
+				metrics.inFrames.Inc()
+				metrics.inBytes.Add(float64(len(msg.Payload)))
+				if dropped > 0 {
+					metrics.droppedForwards.Add(float64(dropped))
+				}
+			}
 		case protocol.MsgPing:
 			if err := secureConn.Send(&protocol.Message{Type: protocol.MsgPong}); err != nil {
 				log.Printf("Failed to send pong to client %s: %v", client.ID, err)

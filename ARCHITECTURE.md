@@ -93,6 +93,29 @@ mi6/
 
 ### Key Technical Decisions
 
+**Relay monitoring.** MI6 uses a dedicated Prometheus registry and HTTP listener
+only when `--metrics-listen` is configured. Active connections count occupied
+admission slots (including handshakes). Traffic counters count inbound relay
+data and successful outbound recipient sends, excluding control and admin
+traffic. Forward drops count recipients skipped at capacity, not failed socket
+writes. Payload-byte counters exclude framing and compression. Outbound gzip
+attempts include raw fallback but not frames below the compression threshold.
+Gzip duration is cumulative wall time across concurrent attempts, not CPU time.
+
+The Docker deploy script can opt in via `MI6_METRICS_PORT=9090` in the deployment
+environment. It publishes only to the Docker host's IPv4 loopback; use a current
+Docker release and trust the container network, where the endpoint is reachable
+without authentication. Scrape `127.0.0.1:9090` from host-side Prometheus. For
+containerized or remote Prometheus, keep the scrape path on a trusted private
+network or authenticated proxy rather than publishing it publicly.
+
+In Grafana, compare `rate(process_cpu_seconds_total[5m])` (cores, on Linux),
+`rate(mi6_received_frames_total[5m])`, `rate(mi6_forwarded_frames_total[5m])`,
+and `rate(go_memstats_alloc_bytes_total[5m])`. For compression cost per 1,000
+attempts, use `1000 * rate(mi6_gzip_duration_seconds_total[5m]) /
+sum without (outcome) (rate(mi6_gzip_attempts_total[5m]))`. Compare with
+`rate(mi6_gzip_saved_bytes_total[5m])` and the rate of raw fallbacks.
+
 1. **Transport**: Raw TCP with custom binary framing (length-prefixed). Simpler than HTTP/WebSocket for a stdio relay.
 
 2. **Authentication**: SSH keys (RSA + ECDSA) for identity via challenge-response. Uses `golang.org/x/crypto/ssh` for key parsing and signature verification.

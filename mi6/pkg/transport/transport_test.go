@@ -539,6 +539,7 @@ func TestCompressionNegotiated(t *testing.T) {
 	authorizedKeys := []ssh.PublicKey{clientPub}
 
 	clientConn, serverConn := net.Pipe()
+	var gzipAttempts, savedBytes int
 
 	var (
 		wg       sync.WaitGroup
@@ -568,6 +569,13 @@ func TestCompressionNegotiated(t *testing.T) {
 			Signer:         serverKey,
 			PubKey:         serverPub,
 			AuthorizedKeys: authorizedKeys,
+			ObserveGzip: func(_ time.Duration, saved int, failed bool) {
+				if failed {
+					t.Error("unexpected gzip failure")
+				}
+				gzipAttempts++
+				savedBytes += saved
+			},
 		})
 		if err != nil {
 			t.Errorf("server handshake: %v", err)
@@ -587,6 +595,7 @@ func TestCompressionNegotiated(t *testing.T) {
 	if !serverSC.compressed {
 		t.Fatal("server should have compression enabled")
 	}
+	handshakeAttempts, handshakeSavings := gzipAttempts, savedBytes
 
 	// Send a large compressible payload.
 	bigPayload := bytes.Repeat([]byte("hello world, this is a test of gzip compression "), 100)
@@ -605,11 +614,11 @@ func TestCompressionNegotiated(t *testing.T) {
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
-		sendErr = clientSC.Send(sent)
+		sendErr = serverSC.Send(sent)
 	}()
 	go func() {
 		defer wg.Done()
-		received, recvErr = serverSC.Receive()
+		received, recvErr = clientSC.Receive()
 	}()
 	wg.Wait()
 
@@ -647,6 +656,9 @@ func TestCompressionNegotiated(t *testing.T) {
 		t.Fatalf("receive small: %v", recvErr)
 	}
 	assertMessageEqual(t, small, smallRecv)
+	if gzipAttempts-handshakeAttempts != 1 || savedBytes <= handshakeSavings {
+		t.Fatalf("gzip observations: attempts=%d saved=%d", gzipAttempts, savedBytes)
+	}
 }
 
 // assertMessageEqual compares two protocol messages field by field.

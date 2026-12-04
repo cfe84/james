@@ -46,6 +46,7 @@ type SecureConn struct {
 	sendCount   atomic.Uint64 // monotonic counter for nonce generation
 	noncePrefix [4]byte       // random prefix set at init, differentiates connection restarts
 	compressed  bool          // true if both sides negotiated gzip
+	observeGzip func(elapsed time.Duration, savedBytes int, failed bool)
 }
 
 // SetReadDeadline sets the deadline for future Receive calls.
@@ -216,6 +217,8 @@ type ServerHandshakeParams struct {
 	Signer         crypto.Signer   // server SSH key for signing
 	PubKey         ssh.PublicKey   // server SSH public key
 	AuthorizedKeys []ssh.PublicKey // allowed client keys
+	// ObserveGzip receives one sample per outgoing gzip attempt, including raw fallback.
+	ObserveGzip func(elapsed time.Duration, savedBytes int, failed bool)
 }
 
 // ServerHandshake performs the server side of the mutual-auth handshake.
@@ -275,9 +278,10 @@ func ServerHandshake(params ServerHandshakeParams) (*SecureConn, ssh.PublicKey, 
 	}
 
 	sc := &SecureConn{
-		conn:       conn,
-		cipher:     aesCipher,
-		compressed: negotiatedCaps&CapGzip != 0,
+		conn:        conn,
+		cipher:      aesCipher,
+		compressed:  negotiatedCaps&CapGzip != 0,
+		observeGzip: params.ObserveGzip,
 	}
 	if _, err := rand.Read(sc.noncePrefix[:]); err != nil {
 		return nil, nil, fmt.Errorf("generating nonce prefix: %w", err)
@@ -381,7 +385,19 @@ func (sc *SecureConn) Send(msg *protocol.Message) error {
 	}
 
 	if sc.compressed {
+		var started time.Time
+		inputSize := len(plaintext)
+		if sc.observeGzip != nil && inputSize >= minCompressSize {
+			started = time.Now()
+		}
 		plaintext, err = compressFrame(plaintext)
+		if !started.IsZero() {
+			saved := 0
+			if err == nil {
+				saved = inputSize + 1 - len(plaintext)
+			}
+			sc.observeGzip(time.Since(started), saved, err != nil)
+		}
 		if err != nil {
 			return fmt.Errorf("transport: compressing message: %w", err)
 		}

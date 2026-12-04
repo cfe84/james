@@ -11,7 +11,7 @@ import (
 type Client struct {
 	ID        string
 	WriteCh   chan []byte // buffered channel for outbound data
-	Exclusive bool       // true if this client joined with exclusive mode
+	Exclusive bool        // true if this client joined with exclusive mode
 }
 
 // NewClient creates a client with a unique ID and buffered write channel.
@@ -164,13 +164,13 @@ func (m *Manager) Leave(sessionID string, clientID string) {
 }
 
 // Broadcast sends data to all clients in the session EXCEPT the sender.
-// Non-blocking: if a client's WriteCh is full, skip that client (slow consumer)
-func (m *Manager) Broadcast(sessionID string, senderID string, data []byte) {
+// It returns the number of skipped recipients with full write queues.
+func (m *Manager) Broadcast(sessionID string, senderID string, data []byte) (dropped int) {
 	m.mu.RLock()
 	sess, ok := m.sessions[sessionID]
 	m.mu.RUnlock()
 	if !ok {
-		return
+		return 0
 	}
 
 	sess.mu.RLock()
@@ -186,9 +186,10 @@ func (m *Manager) Broadcast(sessionID string, senderID string, data []byte) {
 		select {
 		case client.WriteCh <- dataCopy:
 		default:
-			// slow consumer, skip
+			dropped++
 		}
 	}
+	return dropped
 }
 
 // ClientCount returns the number of clients in a session (0 if session doesn't exist).
