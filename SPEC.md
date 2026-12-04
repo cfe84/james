@@ -150,6 +150,7 @@ MI6 is a transport abstraction that allows, by creating a central place that all
 - mi-6 client opens a session to mi6-server. That session is authenticated using ssh-keys, and has a session-id determined by the client.
 - mi-6 server has a list of authorized_keys, we should support ecdsa and rsa.
 - communication between client and server is encrypted using the ssh-key, with per-message gzip compression negotiated during handshake
+  - gzip writer state is reused; each compressed frame remains independently decodable.
 - 2 or more clients will open the same session on mi-6 server, then communicate through it.
 - Communication on the client happens through stdio. Client should batch some of the text coming through stdin, then send to the server. Server then broadcasts to all _other_ connected clients to their stdout.
 - James JSON transports invoke `mi6-client --line-mode`: each complete newline-delimited envelope is one MI6 frame, never a size/idle-triggered partial chunk. This prevents concurrent senders or mid-response joins from corrupting conversation JSON. Raw MI6 stream batching remains the default for other callers. Line mode rejects incomplete EOF records and records larger than 15 MiB minus 64 bytes of framing headroom. Upgrade the local `mi6-client` alongside Hem, Moneypenny, and Qew; no relay-server protocol change is required. Mixed old/new senders can still emit partial records until all James endpoints are upgraded.

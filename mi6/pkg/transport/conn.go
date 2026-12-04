@@ -483,6 +483,8 @@ const (
 	frameGzip = 0x01
 )
 
+var frameGzipWriters sync.Pool
+
 // compressFrame prepends a 1-byte flag and optionally gzip-compresses data.
 // Small payloads (< minCompressSize) are sent raw to avoid overhead.
 func compressFrame(data []byte) ([]byte, error) {
@@ -495,9 +497,15 @@ func compressFrame(data []byte) ([]byte, error) {
 
 	var buf bytes.Buffer
 	buf.WriteByte(frameGzip)
-	gz, err := gzip.NewWriterLevel(&buf, gzip.BestSpeed)
-	if err != nil {
-		return nil, err
+	gz, _ := frameGzipWriters.Get().(*gzip.Writer)
+	if gz == nil {
+		var err error
+		gz, err = gzip.NewWriterLevel(&buf, gzip.BestSpeed)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		gz.Reset(&buf)
 	}
 	if _, err := gz.Write(data); err != nil {
 		return nil, err
@@ -505,6 +513,9 @@ func compressFrame(data []byte) ([]byte, error) {
 	if err := gz.Close(); err != nil {
 		return nil, err
 	}
+	// Release the writer without retaining the frame's output buffer.
+	gz.Reset(io.Discard)
+	frameGzipWriters.Put(gz)
 
 	// If compression didn't help, send raw.
 	if buf.Len() >= 1+len(data) {

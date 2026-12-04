@@ -18,6 +18,43 @@ import (
 	"james/mi6/pkg/protocol"
 )
 
+func TestCompressionFramesRemainIndependent(t *testing.T) {
+	first := bytes.Repeat([]byte("first relay message\n"), 256)
+	second := bytes.Repeat([]byte("second relay message\n"), 256)
+	fallback := make([]byte, minCompressSize)
+	for i := range fallback {
+		fallback[i] = byte(i)
+	}
+	var frames [][]byte
+	for _, payload := range [][]byte{first, fallback, second} {
+		frame, err := compressFrame(payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		frames = append(frames, frame)
+	}
+	for i, want := range [][]byte{first, fallback, second} {
+		got, err := decompressFrame(frames[i])
+		if err != nil || !bytes.Equal(got, want) {
+			t.Fatalf("frame %d: round trip failed: %v", i, err)
+		}
+	}
+	if frames[0][0] != frameGzip || frames[1][0] != frameRaw || frames[2][0] != frameGzip {
+		t.Fatal("expected independent gzip frames with raw fallback in between")
+	}
+}
+
+func BenchmarkCompressFrame(b *testing.B) {
+	payload := bytes.Repeat([]byte(`{"status":"ok","data":{"message":"relay response"}}`+"\n"), 80)
+	b.SetBytes(int64(len(payload)))
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := compressFrame(payload); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 // generateRSAKey creates a test RSA key pair and returns the signer and ssh.PublicKey.
 func generateRSAKey(t *testing.T) (*rsa.PrivateKey, ssh.PublicKey) {
 	t.Helper()
