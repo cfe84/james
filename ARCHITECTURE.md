@@ -108,6 +108,9 @@ Docker release and trust the container network, where the endpoint is reachable
 without authentication. Scrape `127.0.0.1:9090` from host-side Prometheus. For
 containerized or remote Prometheus, keep the scrape path on a trusted private
 network or authenticated proxy rather than publishing it publicly.
+If the metrics-enabled Docker startup fails, the deploy script retries
+without metrics and logs a warning. The previous container is kept until
+the replacement starts and is restored if neither startup succeeds.
 
 In Grafana, compare `rate(process_cpu_seconds_total[5m])` (cores, on Linux),
 `rate(mi6_received_frames_total[5m])`, `rate(mi6_forwarded_frames_total[5m])`,

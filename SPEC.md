@@ -157,6 +157,8 @@ MI6 is a transport abstraction that allows, by creating a central place that all
   frames and payload bytes in and out, full-queue drops, outbound gzip outcomes,
   elapsed time and bytes saved, and Go and process metrics. They do not expose
   payloads or label by client, address, key, or session.
+  If the metrics-enabled Docker startup fails, deployment retries without
+  metrics and logs a warning rather than leaving the relay offline.
 - 2 or more clients will open the same session on mi-6 server, then communicate through it.
 - Communication on the client happens through stdio. Client should batch some of the text coming through stdin, then send to the server. Server then broadcasts to all _other_ connected clients to their stdout.
 - James JSON transports invoke `mi6-client --line-mode`: each complete newline-delimited envelope is one MI6 frame, never a size/idle-triggered partial chunk. This prevents concurrent senders or mid-response joins from corrupting conversation JSON. Raw MI6 stream batching remains the default for other callers. Line mode rejects incomplete EOF records and records larger than 15 MiB minus 64 bytes of framing headroom. Upgrade the local `mi6-client` alongside Hem, Moneypenny, and Qew; no relay-server protocol change is required. Mixed old/new senders can still emit partial records until all James endpoints are upgraded.
