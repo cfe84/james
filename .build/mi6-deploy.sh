@@ -12,14 +12,19 @@ fi
 
 : "${CONFIG:?MI6 config directory is required}"
 
+if [[ -n "${DOCKER_NETWORK:-}" ]]; then
+    docker network inspect -- "$DOCKER_NETWORK" >/dev/null
+fi
+
 create_relay() {
+    local -a args=(--name "$CONTAINER_NAME" --restart unless-stopped -p 7007:7007 -v "${CONFIG}:/etc/mi6")
+    if [[ -n "${DOCKER_NETWORK:-}" ]]; then
+        args+=(--network "$DOCKER_NETWORK")
+    fi
     if [[ -n "$1" ]]; then
-        docker create --name "$CONTAINER_NAME" --restart unless-stopped \
-            -p 7007:7007 -p "127.0.0.1:$1:9090" -v "${CONFIG}:/etc/mi6" \
-            mi6 --metrics-listen :9090
+        docker create "${args[@]}" -p "127.0.0.1:$1:9090" mi6 --metrics-listen :9090
     else
-        docker create --name "$CONTAINER_NAME" --restart unless-stopped \
-            -p 7007:7007 -v "${CONFIG}:/etc/mi6" mi6
+        docker create "${args[@]}" mi6
     fi
 }
 

@@ -7,6 +7,11 @@ set -euo pipefail
 : "${MP_MI6_ADDRESS:?MP_MI6_ADDRESS is required}"
 
 CONTAINER_NAME="moneypenny"
+create_args=(--name "$CONTAINER_NAME" --restart unless-stopped)
+if [[ -n "${DOCKER_NETWORK:-}" ]]; then
+    docker network inspect -- "$DOCKER_NETWORK" >/dev/null
+    create_args+=(--network "$DOCKER_NETWORK")
+fi
 
 echo "Stopping existing ${CONTAINER_NAME} container..."
 docker stop "${CONTAINER_NAME}" 2>/dev/null || true
@@ -14,8 +19,7 @@ docker rm "${CONTAINER_NAME}" 2>/dev/null || true
 
 echo "Starting ${CONTAINER_NAME} container..."
 docker create \
-    --name "${CONTAINER_NAME}" \
-    --restart unless-stopped \
+    "${create_args[@]}" \
     -e MP_MI6_ADDRESS="${MP_MI6_ADDRESS}" \
     -e MI6_SERVER_FINGERPRINT="${MI6_SERVER_FINGERPRINT}" \
     -e AZURE_API_KEY \

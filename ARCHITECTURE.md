@@ -112,6 +112,13 @@ If the metrics-enabled Docker startup fails, the deploy script retries
 without metrics and logs a warning. The previous container is kept until
 the replacement starts and is restored if neither startup succeeds.
 
+The MI6, James (Hem/Qew), and Moneypenny deployment scripts accept
+`DOCKER_NETWORK` in their deployment environment. Each checks that the
+network exists before stopping the old container. MI6 uses the same network
+on its metrics-disabled retry. James retains its `james` network alias for
+the reverse proxy; without an override it still joins `caddy`. The other
+containers use the default Docker network when no override is set.
+
 In Grafana, compare `rate(process_cpu_seconds_total[5m])` (cores, on Linux),
 `rate(mi6_received_frames_total[5m])`, `rate(mi6_forwarded_frames_total[5m])`,
 and `rate(go_memstats_alloc_bytes_total[5m])`. For compression cost per 1,000

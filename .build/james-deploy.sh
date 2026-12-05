@@ -2,7 +2,8 @@
 set -euo pipefail
 
 CONTAINER_NAME="james"
-NETWORK_NAME="caddy"
+NETWORK_NAME="${DOCKER_NETWORK:-caddy}"
+docker network inspect -- "$NETWORK_NAME" >/dev/null
 
 echo "Stopping existing ${CONTAINER_NAME} container..."
 docker stop "${CONTAINER_NAME}" 2>/dev/null || true
@@ -18,7 +19,7 @@ docker create \
     -v "${JAMES_CONFIG_PATH}:/root/.config/james" \
     james
 
-docker network connect --alias james $NETWORK_NAME $CONTAINER_NAME
+docker network connect --alias james -- "$NETWORK_NAME" "$CONTAINER_NAME"
 
 docker start "${CONTAINER_NAME}"
 
