@@ -159,6 +159,11 @@ MI6 is a transport abstraction that allows, by creating a central place that all
   payloads or label by client, address, key, or session.
   If the metrics-enabled Docker startup fails, deployment retries without
   metrics and logs a warning rather than leaving the relay offline.
+- Set `MI6_LOG_TOP_TALKERS=1` in the Docker deployment environment (or run
+  `mi6-server --log-top-talkers`) to log the busiest active relay connections
+  every 30 seconds. Each line shows the session and connection IDs and incoming
+  and outgoing frame and payload-byte counts for that window. The diagnostic
+  is independent of Prometheus and does not expose a port or log payloads.
 - Set `DOCKER_NETWORK` in the deployment environment to attach the MI6,
   James (Hem/Qew), and Moneypenny containers to a named Docker network.
   The network must already exist. Leaving it unset preserves each

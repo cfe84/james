@@ -36,6 +36,7 @@ func main() {
 	port := flag.String("port", "", "port to listen on (overrides PORT env, default 7007)")
 	listenAddr := flag.String("listen", "", "TCP address to listen on (overrides --port)")
 	metricsAddr := flag.String("metrics-listen", "", "private HTTP address for /metrics (disabled if empty)")
+	logTopTalkers := flag.Bool("log-top-talkers", os.Getenv("MI6_LOG_TOP_TALKERS") == "1", "log busiest relay connections every 30 seconds")
 	authorizedKeysPath := flag.String("authorized-keys", "", "path to OpenSSH authorized_keys file (required)")
 	adminKeysPath := flag.String("admin-keys", "", "path to admin_keys file (defaults to admin_keys in same dir as authorized-keys)")
 	serverKeyPath := flag.String("server-key", "", "path to server SSH private key (auto-generated if missing)")
@@ -176,6 +177,12 @@ func main() {
 
 	// Graceful shutdown on SIGINT/SIGTERM.
 	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var talkers *topTalkers
+	if *logTopTalkers {
+		talkers = &topTalkers{active: make(map[string]*relayTalker)}
+		go talkers.run(ctx)
+	}
 	shutdown := make(chan os.Signal, 1)
 	signal.Notify(shutdown, syscall.SIGINT, syscall.SIGTERM)
 
@@ -231,7 +238,7 @@ func main() {
 		go func(conn net.Conn) {
 			defer wg.Done()
 			defer func() { <-connSem }()
-			handleConnection(ctx, conn, serverSigner, serverPubKey, getAuthorizedKeys, getAdminKeys, *authorizedKeysPath, reloadAuthorizedKeys, manager, metrics)
+			handleConnection(ctx, conn, serverSigner, serverPubKey, getAuthorizedKeys, getAdminKeys, *authorizedKeysPath, reloadAuthorizedKeys, manager, metrics, talkers)
 		}(conn)
 	}
 
@@ -250,6 +257,7 @@ func handleConnection(
 	reloadAuthorizedKeys func(),
 	manager *session.Manager,
 	metrics *relayMetrics,
+	talkers *topTalkers,
 ) {
 	remoteAddr := conn.RemoteAddr().String()
 	log.Printf("New connection from %s", remoteAddr)
@@ -331,11 +339,11 @@ func handleConnection(
 		return
 	}
 
-	// Cleanup on exit.
-	defer func() {
-		manager.Leave(sessionID, client.ID)
-		log.Printf("Client %s (%s) left session %q", client.ID, remoteAddr, sessionID)
-	}()
+	var talker *relayTalker
+	if talkers != nil {
+		talker = talkers.add(client.ID, sessionID)
+		defer talkers.remove(client.ID)
+	}
 
 	// Write goroutine: forward data from client.WriteCh to the secure connection.
 	writeDone := make(chan struct{})
@@ -347,7 +355,11 @@ func handleConnection(
 				Payload: data,
 			}); err != nil {
 				log.Printf("Write error for client %s: %v", client.ID, err)
+				secureConn.Close()
 				return
+			}
+			if talker != nil {
+				talker.out.add(len(data))
 			}
 			if metrics != nil {
 				metrics.outFrames.Inc()
@@ -376,6 +388,15 @@ func handleConnection(
 		}
 	}()
 
+	defer func() {
+		// Close the socket and write queue before waiting for their consumers.
+		secureConn.Close()
+		manager.Leave(sessionID, client.ID)
+		<-writeDone
+		<-pingDone
+		log.Printf("Client %s (%s) left session %q", client.ID, remoteAddr, sessionID)
+	}()
+
 	// Read loop: receive messages from the client.
 	for {
 		msg, err := secureConn.Receive()
@@ -386,6 +407,9 @@ func handleConnection(
 
 		switch msg.Type {
 		case protocol.MsgData:
+			if talker != nil {
+				talker.in.add(len(msg.Payload))
+			}
 			dropped := manager.Broadcast(sessionID, client.ID, msg.Payload)
 			if metrics != nil {
 				metrics.inFrames.Inc()
@@ -408,8 +432,4 @@ func handleConnection(
 			log.Printf("Unknown message type %d from client %s", msg.Type, client.ID)
 		}
 	}
-
-	// Wait for write and ping goroutines to finish (Leave will close WriteCh via defer).
-	<-writeDone
-	<-pingDone
 }

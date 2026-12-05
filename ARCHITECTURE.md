@@ -102,6 +102,13 @@ writes. Payload-byte counters exclude framing and compression. Outbound gzip
 attempts include raw fallback but not frames below the compression threshold.
 Gzip duration is cumulative wall time across concurrent attempts, not CPU time.
 
+The opt-in top-talkers sampler counts data frames and uncompressed payload
+bytes per active relay connection, excluding control and admin traffic. Every
+30 seconds it logs the union of the top three in each direction and unit (at
+most twelve lines, no lines for idle windows). Connection IDs match the relay's
+join logs. Session IDs stay in operator logs, not Prometheus labels. Disconnected
+connections are removed; this snapshot is not a record of short-lived traffic.
+
 The Docker deploy script can opt in via `MI6_METRICS_PORT=9090` in the deployment
 environment. It publishes only to the Docker host's IPv4 loopback; use a current
 Docker release and trust the container network, where the endpoint is reachable

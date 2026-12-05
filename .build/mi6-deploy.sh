@@ -17,7 +17,8 @@ if [[ -n "${DOCKER_NETWORK:-}" ]]; then
 fi
 
 create_relay() {
-    local -a args=(--name "$CONTAINER_NAME" --restart unless-stopped -p 7007:7007 -v "${CONFIG}:/etc/mi6")
+    local -a args=(--name "$CONTAINER_NAME" --restart unless-stopped -p 7007:7007 -v "${CONFIG}:/etc/mi6"
+        -e "MI6_LOG_TOP_TALKERS=${MI6_LOG_TOP_TALKERS:-}")
     if [[ -n "${DOCKER_NETWORK:-}" ]]; then
         args+=(--network "$DOCKER_NETWORK")
     fi
