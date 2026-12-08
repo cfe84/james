@@ -28,7 +28,10 @@ func agentFailureMessage(params agent.RunParams, err error) string {
 			action = "Check this provider's credentials or select another configured provider/model before retrying."
 		case "rate_limit":
 			title = "Agent failed: rate limit"
-			action = "Wait before retrying, or select another available provider/model."
+			action = "The provider rate-limited this request. Wait before retrying, or select another available provider/model."
+			if failure.RetryAfter > 0 {
+				action = fmt.Sprintf("The provider rate-limited this request and suggested waiting %s before retrying. You can also select another available provider/model.", failure.RetryAfter)
+			}
 		case "context_limit":
 			title = "Agent failed: context limit"
 			action = "Compact the session or select a model with a larger context window before retrying."

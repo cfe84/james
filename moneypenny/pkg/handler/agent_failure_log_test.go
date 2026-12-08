@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"james/moneypenny/pkg/agent"
 	"james/moneypenny/pkg/envelope"
@@ -172,6 +173,8 @@ func TestAgentFailureMessageUsesOnlySafeMetadata(t *testing.T) {
 	}{
 		{"authentication", 401, "authentication (HTTP 401)", "credentials"},
 		{"authentication", 403, "authentication (HTTP 403)", "credentials"},
+		{"rate_limit", 429, "rate limit (HTTP 429)", "suggested waiting 10s before retrying"},
+		{"rate_limit", 0, "rate limit", "Wait before retrying"},
 		{"context_limit", 0, "context limit", "Compact"},
 		{"provider_unavailable", 503, "provider unavailable (HTTP 503)", "Retry later"},
 		{"network", 0, "network error", "connectivity"},
@@ -183,6 +186,9 @@ func TestAgentFailureMessageUsesOnlySafeMetadata(t *testing.T) {
 			failure := &agent.OpenCodeFailure{
 				Cause:    errors.New("secret credentials and provider response"),
 				Category: tc.category, StatusCode: tc.status, ErrorName: "secret error name",
+			}
+			if tc.category == "rate_limit" && tc.status == 429 {
+				failure.RetryAfter = 10 * time.Second
 			}
 			message := agentFailureMessage(agent.RunParams{Agent: "opencode", Model: "openai/gpt-6-luna"}, failure)
 			if !strings.Contains(message, tc.title) || !strings.Contains(message, tc.action) ||

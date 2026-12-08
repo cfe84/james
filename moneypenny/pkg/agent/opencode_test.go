@@ -22,7 +22,7 @@ func TestOpenCodeStreamFailureHelper(t *testing.T) {
 	}
 	switch mode {
 	case "nested":
-		fmt.Fprintln(os.Stdout, `{"type":"error","sessionID":"ses_test","error":{"name":"APIError","data":{"statusCode":429,"message":"rate limit for secret prompt"}}}`)
+		fmt.Fprintln(os.Stdout, `{"type":"error","sessionID":"ses_test","error":{"name":"APIError","data":{"statusCode":429,"message":"rate limit for secret prompt","responseHeaders":{"Retry-After":"10","Authorization":"secret header"}}}}`)
 	case "session":
 		fmt.Fprintln(os.Stdout, `{"type":"error","error":{"name":"UnknownError","data":{"message":"No session, task, or name matched: secret"}}}`)
 	case "hang_after_stop":
@@ -90,10 +90,11 @@ func TestOpenCodeFailureDiagnosticsExcludeContent(t *testing.T) {
 	for _, tc := range []struct {
 		mode, category, name, sessionID, lastEvent string
 		status, events                             int
+		retryAfter                                 time.Duration
 	}{
-		{"nested", "rate_limit", "APIError", "ses_test", "error", 429, 1},
-		{"session", "session_not_found", "UnknownError", "", "error", 0, 1},
-		{"stderr_only", "unknown", "none", "", "none", 0, 0},
+		{"nested", "rate_limit", "APIError", "ses_test", "error", 429, 1, 10 * time.Second},
+		{"session", "session_not_found", "UnknownError", "", "error", 0, 1, 0},
+		{"stderr_only", "unknown", "none", "", "none", 0, 0, 0},
 	} {
 		t.Run(tc.mode, func(t *testing.T) {
 			cmd := exec.Command(os.Args[0], "-test.run=TestOpenCodeStreamFailureHelper")
@@ -108,7 +109,7 @@ func TestOpenCodeFailureDiagnosticsExcludeContent(t *testing.T) {
 			}
 
 			if result.AgentSessionID != tc.sessionID || !failure.Resumed || failure.HasSessionID != (tc.sessionID != "") ||
-				failure.Category != tc.category || failure.ErrorName != tc.name || failure.StatusCode != tc.status ||
+				failure.Category != tc.category || failure.ErrorName != tc.name || failure.StatusCode != tc.status || failure.RetryAfter != tc.retryAfter ||
 				failure.Events != tc.events || failure.StderrBytes == 0 || failure.LastEventType != tc.lastEvent {
 				t.Fatalf("result = %+v, diagnostic = %+v", result, failure)
 			}
@@ -230,6 +231,23 @@ func TestOpenCodeErrorCategories(t *testing.T) {
 	} {
 		if got := openCodeErrorCategory(tc.name, tc.message, tc.status); got != tc.category {
 			t.Errorf("category(%q, %d) = %q, want %q", tc.message, tc.status, got, tc.category)
+		}
+	}
+}
+
+func TestOpenCodeRetryAfter(t *testing.T) {
+	now := time.Date(2026, 12, 7, 12, 0, 0, 500000000, time.UTC)
+	for _, tc := range []struct {
+		header, value string
+		want          time.Duration
+	}{
+		{"Retry-After", "Mon, 07 Dec 2026 12:00:30 GMT", 30 * time.Second},
+		{"Retry-After", "Mon, 07 Dec 2026 12:00:00 GMT", 0},
+		{"retry-after-ms", "1500", 1500 * time.Millisecond},
+		{"Retry-After", "retry using secret credentials", 0},
+	} {
+		if got := openCodeRetryAfter(map[string]any{tc.header: tc.value}, now); got != tc.want {
+			t.Errorf("%s %q: got %v, want %v", tc.header, tc.value, got, tc.want)
 		}
 	}
 }

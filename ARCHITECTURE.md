@@ -2102,6 +2102,9 @@ of an agent-side session ID. This also preserves typed session-not-found
 recovery without parsing the provider's raw message from logs. OpenCode stderr
 is bounded and captured without forwarding to daemon stderr; its command
 arguments and malformed event lines are likewise omitted from verbose logs.
+For rate limits, the existing conversation system note can also show a retry
+duration parsed from OpenCode's structured response headers. Only the
+validated duration is surfaced, not the headers or the provider message.
 
 The `.build/moneypenny.ini` main-branch filter includes `VERSION` as well as
 `moneypenny/`, `mi6/`, `gadgets/`, and its own build/deploy configuration.

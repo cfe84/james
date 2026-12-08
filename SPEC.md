@@ -217,6 +217,8 @@ Moneypenny is a client deployed on each host, which handles agent sessions. It i
   available, and a suggested next action. OpenCode notes include the classified
   failure reason and HTTP status when available (for example, authentication,
   HTTP 401, and advice to check provider credentials or select another provider).
+  Rate-limit notes identify provider throttling and show the suggested wait
+  when OpenCode includes a valid retry header.
   Unknown errors remain explicit generic failures; raw exception/provider
   messages and stderr are never copied into the note. Only an actual
   memory-instruction preparation failure is labeled memory preparation,

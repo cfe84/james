@@ -607,6 +607,7 @@ type OpenCodeFailure struct {
 	Category      string
 	ErrorName     string
 	StatusCode    int
+	RetryAfter    time.Duration
 	Events        int
 	StderrBytes   int
 	Resumed       bool
@@ -827,6 +828,12 @@ func (r *Runner) runOpenCodeStreamingWithWatch(ctx context.Context, cmd *exec.Cm
 					diagnostic.StatusCode = int(status)
 				}
 				diagnostic.Category = openCodeErrorCategory(diagnostic.ErrorName, message, diagnostic.StatusCode)
+				diagnostic.RetryAfter = 0
+				if diagnostic.Category == "rate_limit" {
+					if headers, ok := detail["responseHeaders"].(map[string]any); ok {
+						diagnostic.RetryAfter = openCodeRetryAfter(headers, time.Now())
+					}
+				}
 			}
 		}
 	}
