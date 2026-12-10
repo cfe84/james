@@ -1734,11 +1734,22 @@ and questions as untrusted data and prohibit unrelated tools and secret storage.
 ### Operator CLI, TUI, and Qew
 
 The existing management commands call the **same SQLite memory APIs** as gadgets.
-These existing editors manage topic notes; structured claims are accessed through
-the gadgets claim/query commands, not rendered as editable Markdown claims.
+Topic notes carry server-managed `created_at` and `updated_at` timestamps and
+an optional `review_after`. Legacy timestamps remain unknown until a write
+establishes a modification time. Body edits keep the review date unless it is
+explicitly changed; duplication preserves all three fields.
+
+`gadgets memory set [PATH] --review-after=RFC3339` sets a review date with the
+note body on stdin; `--review-after=` clears it. `gadgets memory list [PATH]
+--due` pages through notes due in the subtree instead of listing immediate
+children. A review date is a reminder, not a change to the note's validity.
 
 - `hem show memory SESSION_ID` — body-less outline plus the root note.
 - `hem show memory SESSION_ID PATH` — complete node and immediate children.
+- `hem list memory-claim SESSION_ID [--text TEXT] [--path TOPIC] [--stale] [--cursor TOKEN]`
+  and `hem show memory-claim SESSION_ID CLAIM_ID` — read-only claim review.
+  Qew exposes these in **Memory → Claims** with search, a due-only filter,
+  and details including provenance and links. Claims are not editable Markdown.
 - `hem list memory SESSION_ID [PATH]` — immediate children of PATH (of root
   when omitted).
 - `hem search memory SESSION_ID QUERY` — ranked substring search over paths,
@@ -1747,6 +1758,9 @@ the gadgets claim/query commands, not rendered as editable Markdown claims.
   root with `PATH=""`; the same 4,000-character validation applies. A body
   beginning with `-` is verbatim; legacy title/description flags are folded into
   the note.
+  To change or clear a review date, put `--review-after=RFC3339` or
+  `--review-after=` before the body. Qew's note editor shows the timestamps
+  and offers a review date in UTC.
 - `hem delete memory SESSION_ID PATH [--recursive]` — transactional node/subtree
   deletion; the root cannot be deleted.
 

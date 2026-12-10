@@ -334,6 +334,9 @@ type MemoryNodePayload struct {
 	Title       string `json:"title,omitempty"`
 	Description string `json:"description,omitempty"`
 	Body        string `json:"body,omitempty"`
+	CreatedAt   string `json:"created_at,omitempty"`
+	UpdatedAt   string `json:"updated_at,omitempty"`
+	ReviewAfter string `json:"review_after,omitempty"`
 }
 
 // ShowMemoryData is the data payload for show_memory. Path is optional: empty
@@ -386,11 +389,12 @@ type SearchMemoryResponse struct {
 // UpdateMemoryData is the data payload for update_memory: create/replace one
 // node at Path.
 type UpdateMemoryData struct {
-	SessionID   string `json:"session_id"`
-	Path        string `json:"path"`
-	Title       string `json:"title,omitempty"`
-	Description string `json:"description,omitempty"`
-	Body        string `json:"body"`
+	SessionID   string  `json:"session_id"`
+	Path        *string `json:"path"`
+	Title       string  `json:"title,omitempty"`
+	Description string  `json:"description,omitempty"`
+	Body        string  `json:"body"`
+	ReviewAfter *string `json:"review_after,omitempty"`
 }
 
 // DeleteMemoryData is the data payload for delete_memory.

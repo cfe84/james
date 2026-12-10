@@ -36,6 +36,8 @@ func TestParseCommands(t *testing.T) {
 		{"shared question", []string{"ponsonby", "ask", "engineering"}, "Which deployment?", "ponsonby.ask", `{"store":"engineering","body":"Which deployment?"}`},
 		{"shared result", []string{"ponsonby", "result", "engineering", "request"}, "", "ponsonby.result", `{"store":"engineering","id":"request"}`},
 		{"list", []string{"memory", "list", "project"}, "", "memory.list", `{"path":"project"}`},
+		{"due notes", []string{"memory", "list", "project", "--due"}, "", "memory.list", `{"path":"project","due":true}`},
+		{"clear note review", []string{"memory", "set", "project", "--review-after="}, "note", "memory.set", `{"path":"project","body":"note","review_after":""}`},
 		{"revisions", []string{"memory", "revisions"}, "", "memory.revisions", `{"path":""}`},
 		{"search", []string{"memory", "search", "two words"}, "", "memory.search", `{"query":"two words"}`},
 		{"bounded list", []string{"memory", "list", "project", "--limit=5", "--cursor=next"}, "", "memory.list", `{"path":"project","limit":5,"cursor":"next"}`},

@@ -30,6 +30,7 @@ type Query struct {
 	Source         string `json:"source,omitempty"`
 	VerifiedBefore string `json:"verified_before,omitempty"`
 	Stale          *bool  `json:"stale,omitempty"`
+	Due            bool   `json:"due,omitempty"`
 	LinkedTo       string `json:"linked_to,omitempty"`
 	Relation       string `json:"relation,omitempty"`
 	Limit          int    `json:"limit,omitempty"`
@@ -255,6 +256,7 @@ type NoteSummary struct {
 	Description string `json:"description"`
 	Revision    int64  `json:"revision"`
 	Characters  int    `json:"characters"`
+	NoteMetadata
 }
 
 // QueryNotes bounds gadget search and immediate-child browsing without changing
@@ -263,6 +265,9 @@ func QueryNotes(root string, input Query, children bool) (*Results[NoteSummary],
 	scope := "notes-search"
 	if children {
 		scope = "notes-children"
+	}
+	if input.Due {
+		scope = "notes-due"
 	}
 	q, last, filter, err := pageStart(input, scope)
 	if err != nil {
@@ -277,7 +282,15 @@ func QueryNotes(root string, input Query, children bool) (*Results[NoteSummary],
 	if q.Path != "" {
 		prefix = q.Path + "/"
 	}
-	if children {
+	if q.Due {
+		where = append(where, "review_after<=strftime('%Y-%m-%dT%H:%M:%SZ','now')")
+		if q.Path != "" {
+			where = append(where, "(path=? OR substr(path,1,length(?))=?)")
+			args = append(args, q.Path, prefix, prefix)
+		} else if input.Cursor == "" {
+			where[0] = "path>=?"
+		}
+	} else if children {
 		where = append(where, `path!='' AND substr(path,1,length(?))=? AND instr(substr(path,length(?)+1),'/')=0`)
 		args = append(args, prefix, prefix, prefix)
 	} else {
@@ -298,7 +311,7 @@ func QueryNotes(root string, input Query, children bool) (*Results[NoteSummary],
 	}
 	defer db.close()
 	args = append(args, q.Limit+1)
-	rows, err := db.Query(`SELECT path,substr(title,1,200),substr(CASE WHEN description='' THEN body ELSE description END,1,240),revision,length(replace(body,char(0),char(1)))
+	rows, err := db.Query(`SELECT path,substr(title,1,200),substr(CASE WHEN description='' THEN body ELSE description END,1,240),revision,length(replace(body,char(0),char(1))),`+noteMetadataColumns+`
 		FROM memory_nodes WHERE `+strings.Join(where, " AND ")+" ORDER BY path COLLATE BINARY LIMIT ?", args...)
 	if err != nil {
 		return nil, err
@@ -308,7 +321,7 @@ func QueryNotes(root string, input Query, children bool) (*Results[NoteSummary],
 	lastIncluded := ""
 	for rows.Next() {
 		var n NoteSummary
-		if err := rows.Scan(&n.Path, &n.Title, &n.Description, &n.Revision, &n.Characters); err != nil {
+		if err := rows.Scan(&n.Path, &n.Title, &n.Description, &n.Revision, &n.Characters, &n.CreatedAt, &n.UpdatedAt, &n.ReviewAfter); err != nil {
 			return nil, err
 		}
 		if len(page.Items) == q.Limit {

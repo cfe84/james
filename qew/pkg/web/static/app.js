@@ -4687,6 +4687,7 @@
         <h3>Memory</h3>
         <div class="mem-toolbar">
           <input id="mem-search" type="text" placeholder="Search memory…" value="${escapeHtml(state.search.term)}">
+          <button class="btn-muted" id="mem-claims">Claims</button>
           <button class="btn-muted" id="mem-new">New node</button>
         </div>
         ${state.search.done ? `<div class="step-label">Results for "${escapeHtml(state.search.term)}" — Esc-clear search</div>` : ''}
@@ -4724,9 +4725,100 @@
       }
       const newBtn = document.getElementById('mem-new');
       if (newBtn) newBtn.addEventListener('click', () => openEditor(null));
+      document.getElementById('mem-claims').addEventListener('click', openClaims);
       document.querySelectorAll('#mem-tree .mem-node').forEach(el => {
         el.addEventListener('click', () => openEditor(el.getAttribute('data-path')));
       });
+    }
+
+    function openClaims() {
+      state.view = 'claims';
+      renderWizardModal(`
+        <h3>Memory claims</h3>
+        <form id="mem-claim-filters" class="mem-toolbar">
+          <input id="mem-claim-text" type="search" aria-label="Search claims" placeholder="Search claims…">
+          <label><input id="mem-claim-stale" type="checkbox"> Due for review only</label>
+          <button class="btn-muted" type="submit">Search</button>
+        </form>
+        <div class="mem-tree" id="mem-claim-results" aria-live="polite"></div>
+        <div class="modal-actions"><button class="btn-muted" id="mem-back">Back</button>
+          <button class="btn-muted" onclick="window._qewCloseWizard()">Close</button></div>
+      `, 'modal-mem');
+      const results = document.getElementById('mem-claim-results');
+      const active = () => results.isConnected && currentSession === sid;
+      let request = 0;
+      let args = [sid];
+      document.getElementById('mem-back').addEventListener('click', renderBrowse);
+      document.getElementById('mem-claim-filters').addEventListener('submit', event => {
+        event.preventDefault();
+        const text = document.getElementById('mem-claim-text').value.trim();
+        args = [sid];
+        if (text) args.push('--text=' + text);
+        if (document.getElementById('mem-claim-stale').checked) args.push('--stale');
+        loadClaims();
+      });
+
+      async function loadClaims(cursor) {
+        const serial = ++request;
+        if (!cursor) results.textContent = 'Loading claims…';
+        try {
+          const resp = await apiCall('list', 'memory-claim', cursor ? [...args, '--cursor=' + cursor] : args);
+          if (!active() || serial !== request) return;
+          if (resp.status !== 'ok' || !Array.isArray(resp.data?.items)) throw new Error(resp.message || 'Invalid claim list');
+          results.replaceChildren();
+          for (const claim of resp.data.items) {
+            const row = document.createElement('button');
+            row.type = 'button';
+            row.className = 'btn-muted mem-claim-row';
+            row.textContent = `${claim.title} · ${claim.path} · ${claim.status}${claim.stale ? ' · Review due' : ''}`;
+            row.addEventListener('click', () => showClaim(claim.id, cursor));
+            results.append(row);
+          }
+          if (!resp.data.items.length) results.textContent = 'No matching claims.';
+          if (resp.data.next_cursor) {
+            const next = document.createElement('button');
+            next.type = 'button';
+            next.className = 'btn-muted';
+            next.textContent = 'Next page';
+            next.addEventListener('click', () => loadClaims(resp.data.next_cursor));
+            results.append(next);
+          }
+        } catch (error) {
+          if (active() && serial === request) results.textContent = `Could not load claims: ${error.message}`;
+        }
+      }
+
+      async function showClaim(id, cursor) {
+        const serial = ++request;
+        try {
+          const resp = await apiCall('show', 'memory-claim', [sid, id]);
+          if (!active() || serial !== request) return;
+          if (resp.status !== 'ok' || !resp.data) throw new Error(resp.message || 'Claim not found');
+          const claim = resp.data;
+          const details = [
+            `${claim.path} · ${claim.kind} · ${claim.status} · ${claim.confidence} confidence · ${claim.importance}`,
+            claim.recorded_at && `Recorded: ${claim.recorded_at}`,
+            claim.verified_at && `Verified: ${claim.verified_at}`,
+            claim.review_after && `Review after: ${claim.review_after}${claim.stale ? ' (due)' : ''}`,
+          ].filter(Boolean);
+          const references = (entries, format) => (entries || []).map(entry => `<li>${escapeHtml(format(entry))}</li>`).join('');
+          results.innerHTML = `
+            <button type="button" class="btn-muted" id="mem-claims-back">Back to claims</button>
+            <h4>${escapeHtml(claim.title)}</h4><p>${details.map(escapeHtml).join('<br>')}</p>
+            <div class="msg-content">${formatContent(claim.body)}</div>
+            <h4>Evidence</h4><ul>${references(claim.provenance, p => `${p.method}: ${p.source}${p.timestamp ? ' · ' + p.timestamp : ''}`)}</ul>
+            <h4>Related claims</h4><ul>${references(claim.links, l => `${l.relation}: ${l.title || l.target}`)}
+            ${references(claim.backlinks, l => `Incoming ${l.relation}: ${l.title || l.target}`)}</ul>
+            <small>Claim ID: ${escapeHtml(claim.id)}</small>`;
+          const back = document.getElementById('mem-claims-back');
+          back.addEventListener('click', () => loadClaims(cursor));
+          back.focus();
+        } catch (error) {
+          if (active() && serial === request) alert(`Could not load claim: ${error.message}`);
+        }
+      }
+
+      loadClaims();
     }
 
     async function openEditor(path) {
@@ -4748,10 +4840,14 @@
       if (currentSession !== sid) return;
       state.view = 'editor';
       const title = isNew ? 'New Memory Node' : (isRoot ? 'Edit Root Note' : 'Edit Node');
+      const reviewDate = (node.review_after || '').slice(0, 10);
       renderWizardModal(`
         <h3>${title}</h3>
         <label for="mem-f-path">Path (slash-delimited, e.g. project/conventions)</label>
         <input id="mem-f-path" type="text" value="${escapeHtml(node.path)}" ${isNew ? '' : 'readonly'} ${isRoot ? 'placeholder="(root)"' : ''}>
+        ${isNew ? '' : `<div class="step-label">Created: ${escapeHtml(node.created_at || 'Unknown')} · Updated: ${escapeHtml(node.updated_at || 'Unknown')}</div>`}
+        <label for="mem-f-review">Review after (UTC, optional)</label>
+        <input id="mem-f-review" type="date" value="${escapeHtml(reviewDate)}">
         <label for="mem-f-body">Memory note (Markdown; maximum 4000 Unicode characters)</label>
         <textarea id="mem-f-body" placeholder="Keep a concise summary and index of child node paths. Aim for 2000 characters in the root; split larger notes before saving.">${escapeHtml(node.body || '')}</textarea>
         <div class="modal-actions">
@@ -4791,7 +4887,10 @@
         saveBtn.disabled = true;
         saveBtn.textContent = 'Saving...';
         // sid + path first, then body positional (the README content).
-        const args = [sid, p, body];
+        const date = document.getElementById('mem-f-review').value;
+        const args = [sid, p];
+        if (date !== reviewDate) args.push('--review-after=' + (date ? date + 'T00:00:00Z' : ''));
+        args.push('--', body);
         try {
           const resp = await apiCall('update', 'memory', args);
           if (resp.status === 'error') {

@@ -55,13 +55,13 @@ Use ONLY gadgets memory commands for memory access. Do not use native file tools
 
 Commands:
 - gadgets memory get [path] [--offset N] [--limit N]: read a node; omit path for the root. Large imported notes return next_offset: continue from that Unicode-character offset until all relevant content is read.
-- gadgets memory list [path] [--limit N] [--cursor TOKEN]: browse immediate topic summaries.
+- gadgets memory list [path] [--due] [--limit N] [--cursor TOKEN]: browse immediate topic summaries, or recursively find notes due for review with --due.
 - gadgets memory search "query" [--limit N] [--cursor TOKEN]: search legacy notes; returns summaries, not full bodies.
 - gadgets memory query [--text "words"] [--path topic] [--kind KIND] [--status STATUS] [--confidence LEVEL] [--importance LEVEL] [--method METHOD] [--source "reference"] [--verified-before RFC3339] [--stale=true|false] [--linked-to ID] [--relation RELATION] [--limit N] [--cursor TOKEN]: deterministic structured-claim retrieval; filters combine, path includes descendants.
 - gadgets memory claim-get ID: retrieve the full claim, evidence, freshness and one-hop linked titles.
 - gadgets memory claim-set: create or replace a structured claim from a JSON object on stdin; updates require id and current revision.
 - gadgets memory claim-delete ID --revision N: permanent erasure only; use retained disproven/superseded claims for ordinary corrections.
-- gadgets memory set [path]: replace a node with its complete body supplied on stdin (omit path for root).
+- gadgets memory set [path] [--review-after RFC3339]: replace a node with its complete body supplied on stdin (omit path for root). Omit --review-after to keep its date; --review-after= clears it. Editing doesn't imply review.
 - gadgets memory batch: atomically replace related notes and indexes using a JSON array [{"path":"topic","body":"complete note"}, ...] on stdin.
 - gadgets memory delete path [--recursive]: remove obsolete nodes; preserve useful knowledge and update parent indexes.
 - gadgets memory revisions [path]: inspect current node revisions before editing; re-read current content when needed.

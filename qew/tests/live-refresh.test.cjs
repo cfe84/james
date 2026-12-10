@@ -9,6 +9,52 @@ const agentFace = require('../pkg/web/static/agent-face.js');
 const app = fs.readFileSync(process.env.QEW_APP_SOURCE ||
   path.join(__dirname, '../pkg/web/static/app.js'), 'utf8');
 
+test('memory claims browse filters due claims and shows full evidence', async () => {
+  const calls = [];
+  const claim = { id: 'claim-1', title: 'Known workaround', path: 'eng', status: 'active', stale: true,
+    body: 'Full finding', provenance: [{ method: 'observed', source: '<test output>' }] };
+  const element = () => ({
+    children: [], events: {}, isConnected: true, value: '',
+    addEventListener(name, fn) { this.events[name] = fn; },
+    replaceChildren() { this.children = []; },
+    append(child) { this.children.push(child); },
+    focus() {},
+  });
+  let elements;
+  const context = vm.createContext({
+    currentSession: 'giles',
+    renderWizardModal() { elements = new Map(); },
+    document: {
+      getElementById(id) {
+        if (!elements.has(id)) elements.set(id, element());
+        return elements.get(id);
+      },
+      querySelectorAll: () => [], createElement: element,
+    },
+    escapeHtml: value => String(value).replaceAll('<', '&lt;'),
+    formatContent: value => value,
+    apiCall: async (verb, noun, args) => {
+      calls.push([verb, noun, ...args]);
+      return { status: 'ok', data: noun === 'memory' ? {} : verb === 'list' ? { items: [claim] } : claim };
+    },
+  });
+  vm.runInContext(app.slice(app.indexOf('  async function openMemoryModal('), app.indexOf('  // --- Passkeys')), context);
+  await context.openMemoryModal();
+  elements.get('mem-claims').events.click();
+  await new Promise(setImmediate);
+  assert.deepEqual(calls.at(-1), ['list', 'memory-claim', 'giles']);
+  context.document.getElementById('mem-claim-text').value = 'workaround';
+  context.document.getElementById('mem-claim-stale').checked = true;
+  elements.get('mem-claim-filters').events.submit({ preventDefault() {} });
+  await new Promise(setImmediate);
+  assert.deepEqual(calls.at(-1), ['list', 'memory-claim', 'giles', '--text=workaround', '--stale']);
+  const results = elements.get('mem-claim-results');
+  assert.match(results.children[0].textContent, /Known workaround.*Review due/);
+  await results.children[0].events.click();
+  assert.deepEqual(calls.at(-1), ['show', 'memory-claim', 'giles', 'claim-1']);
+  assert.match(results.innerHTML, /Full finding[\s\S]*observed: &lt;test output>/);
+});
+
 test('conversation photos render only bounded PNG data URLs', () => {
   const png = 'data:image/png;base64,AAAA';
   assert.match(agentFace.renderPhoto(png), /<img class="user-face" src="data:image\/png;base64,AAAA"/);

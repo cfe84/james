@@ -88,6 +88,7 @@ func Parse(args []string, stdin io.Reader) (Request, error) {
 		allowed["revision"] = true
 	case "memory.list", "memory.search":
 		allowed["limit"], allowed["cursor"] = true, true
+		allowed["due"] = method == "memory.list"
 	case "memory.query":
 		for _, key := range []string{"text", "path", "kind", "status", "confidence", "importance", "method", "source", "verified-before", "stale", "linked-to", "relation", "limit", "cursor"} {
 			allowed[key] = true
@@ -100,6 +101,7 @@ func Parse(args []string, stdin io.Reader) (Request, error) {
 		allowed["offset"], allowed["limit"] = true, true
 	case "memory.set", "agents.message", "subagents.message":
 		allowed["body"] = true
+		allowed["review-after"] = method == "memory.set"
 	case "memory.delete":
 		allowed["recursive"] = true
 	case "subagents.create", "agents.create":
@@ -121,6 +123,13 @@ func Parse(args []string, stdin io.Reader) (Request, error) {
 	}
 	data := map[string]any{}
 	for key, value := range flags {
+		if key == "due" {
+			data[key] = value == "true"
+			continue
+		}
+		if key == "review-after" {
+			key = "review_after"
+		}
 		if key == "mark-ready" {
 			data["mark_ready"] = value == "true"
 			continue
@@ -524,7 +533,7 @@ func parseFlags(args []string, allowed map[string]bool) (map[string]string, []st
 			return nil, nil, fmt.Errorf("duplicate flag --%s", name)
 		}
 		switch name {
-		case "recursive", "yolo", "allow-anyone", "project", "no-folder", "mark-ready":
+		case "recursive", "yolo", "allow-anyone", "project", "no-folder", "mark-ready", "due":
 			if !hasValue {
 				value = "true"
 			}

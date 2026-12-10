@@ -62,9 +62,9 @@ func Read(root, path string, offset, limit int) (*Page, error) {
 	defer db.close()
 	page := &Page{Node: &Node{}, Offset: offset}
 	var hasNUL bool
-	err = db.QueryRow(`SELECT path,title,description,substr(body,?,?),revision,length(body),instr(body,char(0))>0
+	err = db.QueryRow(`SELECT path,title,description,substr(body,?,?),revision,created_at,updated_at,review_after,length(body),instr(body,char(0))>0
 		FROM memory_nodes WHERE path=?`, offset+1, limit, norm).Scan(
-		&page.Path, &page.Title, &page.Description, &page.Body, &page.Revision, &page.Characters, &hasNUL)
+		&page.Path, &page.Title, &page.Description, &page.Body, &page.Revision, &page.CreatedAt, &page.UpdatedAt, &page.ReviewAfter, &page.Characters, &hasNUL)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}

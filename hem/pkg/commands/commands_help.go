@@ -1,6 +1,9 @@
 package commands
 
 func init() {
+	CommandHelp["list memory-claim"] = "Usage: hem list memory-claim SESSION_ID [--text TEXT] [--path TOPIC] [--stale] [--cursor TOKEN]\n\nLists a page of structured memory claims."
+	CommandHelp["show memory-claim"] = "Usage: hem show memory-claim SESSION_ID CLAIM_ID\n\nShows the full claim, evidence and links."
+	CommandHelp["update memory"] += "\n  --review-after=RFC3339  Set review date before BODY; --review-after= clears it."
 	CommandHelp["activity session"] += "\n  --queue            Include pending operator messages"
 	CommandHelp["edit queued-message"] = "Usage: hem edit queued-message SESSION_ID ID TEXT\n\nReplaces the text of one pending operator message."
 	CommandHelp["cancel queued-message"] = "Usage: hem cancel queued-message SESSION_ID ID\n\nRemoves one pending operator message."

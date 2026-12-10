@@ -51,6 +51,14 @@ func DecodeSnapshot(raw json.RawMessage) (*Snapshot, error) {
 		if err != nil || path != node.Path {
 			return nil, errors.New("invalid snapshot note path")
 		}
+		if err := normalizeNoteMetadata(&node.NoteMetadata); err != nil {
+			return nil, err
+		}
+		for _, stamp := range []string{node.CreatedAt, node.UpdatedAt} {
+			if _, err := normalizeTimestamp(stamp); err != nil {
+				return nil, errors.New("invalid snapshot note timestamp")
+			}
+		}
 	}
 	for _, claim := range snapshot.Claims {
 		if claim == nil || !validClaimID(claim.ID) || claim.Revision < 1 || claim.BodyTruncated {

@@ -338,6 +338,74 @@ func TestClaimValidationAndAtomicLinks(t *testing.T) {
 	}
 }
 
+func TestNoteReviewMetadata(t *testing.T) {
+	root := memoryRoot(t)
+	due := "2020-01-01T00:00:00Z"
+	future := "2100-01-01T00:00:00Z"
+	for _, entry := range []struct{ path, review string }{
+		{"topic/deep/a", due}, {"topic/deep/b", due}, {"topic/future", future}, {"other/a", due},
+	} {
+		if _, err := SetWithReview(root, entry.path, "first", &entry.review); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, err := Get(root, "topic/deep/a")
+	if err != nil || first.CreatedAt == "" || first.UpdatedAt == "" {
+		t.Fatalf("new note metadata: %+v %v", first, err)
+	}
+	// Force an older modification time so the test doesn't depend on clock resolution.
+	db, err := open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(`UPDATE memory_nodes SET updated_at=? WHERE path=?`, due, first.Path)
+	db.close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Set(root, first.Path, "second"); err != nil {
+		t.Fatal(err)
+	}
+	after, err := ReadBounded(root, first.Path, 0, 100)
+	if err != nil || after.CreatedAt != first.CreatedAt || after.UpdatedAt <= due || after.ReviewAfter == nil || *after.ReviewAfter != due {
+		t.Fatalf("edit did not preserve creation/review metadata: %+v %v", after, err)
+	}
+	q := Query{Path: "topic", Due: true, Limit: 1}
+	page, err := QueryNotes(root, q, true)
+	if err != nil || len(page.Items) != 1 || page.Items[0].Path != first.Path || !page.HasMore {
+		t.Fatalf("due page: %+v %v", page, err)
+	}
+	q.Cursor = page.NextCursor
+	page, err = QueryNotes(root, q, true)
+	if err != nil || len(page.Items) != 1 || page.Items[0].Path != "topic/deep/b" || page.HasMore {
+		t.Fatalf("next due page: %+v %v", page, err)
+	}
+	raw, err := ExportSnapshot(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := DecodeSnapshot(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst := memoryRoot(t)
+	if err := snapshot.Restore(dst); err != nil {
+		t.Fatal(err)
+	}
+	copied, err := Get(dst, first.Path)
+	if err != nil || !reflect.DeepEqual(copied.NoteMetadata, after.NoteMetadata) {
+		t.Fatalf("copy lost note metadata: %+v %v", copied, err)
+	}
+	clear := ""
+	if _, err := SetWithReview(dst, first.Path, after.Body, &clear); err != nil {
+		t.Fatal(err)
+	}
+	cleared, err := Get(dst, first.Path)
+	if err != nil || cleared.ReviewAfter != nil {
+		t.Fatalf("review date not cleared: %+v %v", cleared, err)
+	}
+}
+
 func TestClaimsUpgradeExistingNoteDatabase(t *testing.T) {
 	root := memoryRoot(t)
 	db, err := sql.Open("sqlite3", DatabasePath(root))

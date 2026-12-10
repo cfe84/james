@@ -31,7 +31,7 @@ Usage:
   gadgets ponsonby ask STORE                 (question on stdin; returns request ID)
   gadgets ponsonby result STORE REQUEST_ID   (pending/running/done/failed and answer)
   gadgets memory get [path] [--offset N] [--limit N]
-  gadgets memory list [path] [--limit N] [--cursor TOKEN]
+  gadgets memory list [path] [--due] [--limit N] [--cursor TOKEN]
   gadgets memory search query [--limit N] [--cursor TOKEN]
   gadgets memory query [--text words] [--path topic] [--kind KIND] [--status STATUS]
                       [--confidence LEVEL] [--importance LEVEL] [--method METHOD]
@@ -40,7 +40,7 @@ Usage:
   gadgets memory claim-get ID
   gadgets memory claim-set                   (JSON claim on stdin; id/revision for updates)
   gadgets memory claim-delete ID --revision N
-  gadgets memory set [path] [--body text]       (otherwise reads stdin)
+  gadgets memory set [path] [--body text] [--review-after RFC3339]  (otherwise reads stdin)
   gadgets memory batch                       (JSON [{path,body}, ...] on stdin)
   gadgets memory delete path [--recursive]
   gadgets memory revisions [path]

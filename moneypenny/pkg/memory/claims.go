@@ -471,7 +471,7 @@ func copyMemory(root string, nodes []*Node, claims []*Claim) error {
 		return err
 	}
 	defer tx.Rollback()
-	if err := writeNodes(tx, nodes); err != nil {
+	if err := writeNodes(tx, nodes, true); err != nil {
 		return err
 	}
 	for _, c := range claims {

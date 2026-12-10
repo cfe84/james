@@ -559,12 +559,13 @@ func (h *Handler) memoryGadget(sessionID string, request gadgetRequest) (any, er
 			Offset int    `json:"offset"`
 			Limit  *int   `json:"limit"`
 			Cursor string `json:"cursor"`
+			Due    bool   `json:"due"`
 		}
 		if err := decodeGadget(request.Data, &data); err != nil {
 			return nil, err
 		}
 		if request.Method == "memory.list" {
-			q := memory.Query{Path: data.Path, Cursor: data.Cursor}
+			q := memory.Query{Path: data.Path, Cursor: data.Cursor, Due: data.Due}
 			if data.Limit != nil {
 				q.Limit = *data.Limit
 			}
@@ -597,8 +598,9 @@ func (h *Handler) memoryGadget(sessionID string, request gadgetRequest) (any, er
 		return memory.QueryNotes(root, memory.Query{Text: data.Query, Limit: data.Limit, Cursor: data.Cursor}, false)
 	case "memory.set":
 		var data struct {
-			Path string  `json:"path"`
-			Body *string `json:"body"`
+			Path        string  `json:"path"`
+			Body        *string `json:"body"`
+			ReviewAfter *string `json:"review_after"`
 		}
 		if err := decodeGadget(request.Data, &data); err != nil {
 			return nil, err
@@ -606,7 +608,7 @@ func (h *Handler) memoryGadget(sessionID string, request gadgetRequest) (any, er
 		if data.Body == nil {
 			return nil, &gadgetError{"invalid_request", "body is required"}
 		}
-		path, err := memory.Set(root, data.Path, *data.Body)
+		path, err := memory.SetWithReview(root, data.Path, *data.Body, data.ReviewAfter)
 		return map[string]string{"path": path}, err
 	case "memory.batch":
 		var data struct {

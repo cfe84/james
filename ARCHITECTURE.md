@@ -486,6 +486,14 @@ authorization onto every Hem or Moneypenny command.
 
 `moneypenny/pkg/memory` now stores each session's memory in
 **`<sessionDir>/memory.db`**, independent of the daemon's operational database.
+
+Note timestamps and optional `review_after` live in `memory_nodes`. The
+additive migration leaves historical timestamps unknown. Normal writes set
+the modification time and preserve an omitted review date; snapshot imports
+restore the dates as stored. Note review queries reuse bounded, cursor-based
+note listing with a subtree predicate. Qew claim review goes through Hem's
+operator read commands to the session's owning Moneypenny, reusing the
+bounded claim query and full claim lookup without expanding gadget access.
 Its historical `<sessionDir>/memory` argument is retained internally only to
 resolve the sibling database; that directory's README files are inactive,
 unmanaged backups, not live storage. No importer, exporter, or synchronization

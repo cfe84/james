@@ -512,6 +512,8 @@ func (h *Handler) Handle(ctx context.Context, cmd *envelope.Command) *envelope.R
 		return h.updateSchedule(ctx, cmd)
 	case "show_memory":
 		return h.showMemory(ctx, cmd)
+	case "query_memory_claims", "get_memory_claim":
+		return h.readMemoryClaims(cmd)
 	case "list_memory":
 		return h.listMemory(ctx, cmd)
 	case "search_memory":
@@ -2088,7 +2090,10 @@ func (h *Handler) updateSession(_ context.Context, cmd *envelope.Command) *envel
 
 // memNodePayload converts an authoritative memory node to its protocol payload.
 func memNodePayload(n *memory.Node, withBody bool) envelope.MemoryNodePayload {
-	p := envelope.MemoryNodePayload{Path: n.Path, Description: n.Description}
+	p := envelope.MemoryNodePayload{Path: n.Path, Description: n.Description, CreatedAt: n.CreatedAt, UpdatedAt: n.UpdatedAt}
+	if n.ReviewAfter != nil {
+		p.ReviewAfter = *n.ReviewAfter
+	}
 	if withBody {
 		p.Body = n.Body
 	}
@@ -2227,8 +2232,8 @@ func (h *Handler) updateMemory(_ context.Context, cmd *envelope.Command) *envelo
 	if data.SessionID == "" {
 		return envelope.ErrorResponse(cmd.RequestID, envelope.ErrInvalidRequest, "session_id is required")
 	}
-	if strings.TrimSpace(data.Path) == "" {
-		return envelope.ErrorResponse(cmd.RequestID, envelope.ErrInvalidRequest, "path is required")
+	if data.Path == nil || (*data.Path != "" && strings.TrimSpace(*data.Path) == "") {
+		return envelope.ErrorResponse(cmd.RequestID, envelope.ErrInvalidRequest, "path is required (use an empty string for the root)")
 	}
 	memDir := h.memoryDir(data.SessionID)
 	if memDir == "" {
@@ -2250,7 +2255,7 @@ func (h *Handler) updateMemory(_ context.Context, cmd *envelope.Command) *envelo
 		hb.WriteString(body)
 		body = hb.String()
 	}
-	path, err := memory.Set(memDir, data.Path, body)
+	path, err := memory.SetWithReview(memDir, *data.Path, body, data.ReviewAfter)
 	if err != nil {
 		return envelope.ErrorResponse(cmd.RequestID, envelope.ErrInvalidRequest, err.Error())
 	}

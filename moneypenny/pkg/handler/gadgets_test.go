@@ -230,7 +230,8 @@ func TestGadgetMemoryAtomicAndOperatorSurfaces(t *testing.T) {
 	if shown.Node == nil || shown.Node.Body != "durable" {
 		t.Fatal("Hem/Qew viewer did not use gadget storage")
 	}
-	update, _ := json.Marshal(envelope.UpdateMemoryData{SessionID: gadgetSession, Path: "split/child", Body: "operator edit"})
+	path := "split/child"
+	update, _ := json.Marshal(envelope.UpdateMemoryData{SessionID: gadgetSession, Path: &path, Body: "operator edit"})
 	if resp := h.Handle(context.Background(), &envelope.Command{Method: "update_memory", Data: update}); resp.Status != envelope.StatusSuccess {
 		t.Fatalf("operator memory update failed: %+v", resp)
 	}
@@ -266,6 +267,38 @@ func TestGadgetMemoryAtomicAndOperatorSurfaces(t *testing.T) {
 	var page memory.Results[*memory.Claim]
 	if err := json.Unmarshal(raw, &page); err != nil || len(page.Items) != 1 || page.Items[0].ID != stored.ID {
 		t.Fatalf("claim query results: %s %v", raw, err)
+	}
+	for _, read := range []struct {
+		method, session string
+	}{
+		{"query_memory_claims", gadgetSession}, {"get_memory_claim", gadgetSession}, {"get_memory_claim", gadgetOtherSession},
+	} {
+		data, err := json.Marshal(map[string]any{"session_id": read.session, "id": stored.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp := h.Handle(context.Background(), &envelope.Command{Method: read.method, Data: data})
+		if read.session != gadgetSession {
+			if resp.Status != envelope.StatusError {
+				t.Fatalf("claim visible from the wrong session: %+v", resp)
+			}
+			continue
+		}
+		if resp.Status != envelope.StatusSuccess {
+			t.Fatalf("operator claim read failed: %+v", resp)
+		}
+		switch value := resp.Data.(type) {
+		case *memory.Claim:
+			if value.ID != stored.ID || value.Body != claim.Body || len(value.Provenance) != 1 {
+				t.Fatalf("incomplete claim detail: %+v", value)
+			}
+		case *memory.Results[*memory.Claim]:
+			if len(value.Items) != 1 || value.Items[0].ID != stored.ID {
+				t.Fatalf("operator claim list: %+v", value)
+			}
+		default:
+			t.Fatalf("unexpected claim response: %T", value)
+		}
 	}
 	other := agent.RunParams{}
 	if err := h.prepareRunInstructions(gadgetOtherSession, &other); err != nil {

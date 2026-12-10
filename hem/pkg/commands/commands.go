@@ -766,6 +766,8 @@ func (e *Executor) dispatch(verb, noun string, args []string, callerID string) *
 	// Memory commands
 	case "show memory":
 		return e.ShowMemory(args)
+	case "list memory-claim", "show memory-claim":
+		return e.readMemoryClaims(verb, args)
 	case "list memory":
 		return e.ListMemory(args)
 	case "search memory":
@@ -1155,12 +1157,7 @@ type TextResult struct {
 }
 
 // MemoryNodeView is a single memory node as exposed to TUI/Qew clients.
-type MemoryNodeView struct {
-	Path        string `json:"path"`
-	Title       string `json:"title,omitempty"`
-	Description string `json:"description,omitempty"`
-	Body        string `json:"body,omitempty"`
-}
+type MemoryNodeView = envelope.MemoryNodePayload
 
 // MemoryResult is returned by the memory commands. Message carries the
 // human/agent-facing text (CLI renders this), while the structured fields let
@@ -3134,12 +3131,7 @@ func (e *Executor) UpdateSession(args []string) *protocol.Response {
 
 // memoryNodePayload mirrors envelope.MemoryNodePayload for decoding moneypenny
 // responses on the hem side.
-type memoryNodePayload struct {
-	Path        string `json:"path"`
-	Title       string `json:"title,omitempty"`
-	Description string `json:"description,omitempty"`
-	Body        string `json:"body,omitempty"`
-}
+type memoryNodePayload = envelope.MemoryNodePayload
 
 // ShowMemory: show memory SESSION_ID [PATH]
 // With no PATH, prints the body-less outline of the whole tree. With a PATH,
@@ -3197,11 +3189,7 @@ func (e *Executor) ShowMemory(args []string) *protocol.Response {
 	// the root README as out.Node, so show its body beneath the outline.
 	if strings.TrimSpace(path) == "" {
 		result := MemoryResult{Kind: "outline", Outline: out.Outline}
-		for _, n := range out.Nodes {
-			result.Nodes = append(result.Nodes, MemoryNodeView{
-				Path: n.Path, Title: n.Title, Description: n.Description,
-			})
-		}
+		result.Nodes, result.Node = out.Nodes, out.Node
 		var b strings.Builder
 		if strings.TrimSpace(out.Outline) == "" {
 			b.WriteString("(memory is empty)")
@@ -3210,7 +3198,6 @@ func (e *Executor) ShowMemory(args []string) *protocol.Response {
 		}
 		if out.Node != nil && strings.TrimSpace(out.Node.Body) != "" {
 			b.WriteString("\n\nRoot memory note:\n" + out.Node.Body)
-			result.Node = &MemoryNodeView{Path: "", Body: out.Node.Body, Description: out.Node.Description}
 		}
 		result.Message = strings.TrimRight(b.String(), "\n")
 		return protocol.OKResponse(result)
@@ -3248,17 +3235,7 @@ func (e *Executor) ShowMemory(args []string) *protocol.Response {
 		Message: strings.TrimRight(b.String(), "\n"),
 		Kind:    "node",
 		Path:    out.Node.Path,
-		Node: &MemoryNodeView{
-			Path:        out.Node.Path,
-			Title:       out.Node.Title,
-			Description: out.Node.Description,
-			Body:        out.Node.Body,
-		},
-	}
-	for _, c := range out.Children {
-		result.Children = append(result.Children, MemoryNodeView{
-			Path: c.Path, Title: c.Title, Description: c.Description,
-		})
+		Node:    out.Node, Children: out.Children,
 	}
 	return protocol.OKResponse(result)
 }
@@ -3424,12 +3401,17 @@ func (e *Executor) UpdateMemory(args []string) *protocol.Response {
 	pathSet := false
 	var bodyParts []string
 	bodyStarted := false
+	var reviewAfter *string
 
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		if bodyStarted {
 			bodyParts = append(bodyParts, a)
 			continue
+		}
+		if pathSet && a == "--" && i+1 < len(args) {
+			bodyParts = append(bodyParts, args[i+1:]...)
+			break
 		}
 		// Recognize only the exact known flags (and their =value forms). This
 		// avoids mistaking a BODY that begins with "-" (e.g. a markdown bullet
@@ -3460,6 +3442,10 @@ func (e *Executor) UpdateMemory(args []string) *protocol.Response {
 		}
 		if strings.HasPrefix(a, "--description=") {
 			description = strings.TrimPrefix(a, "--description=")
+			continue
+		}
+		if value, ok := strings.CutPrefix(a, "--review-after="); ok {
+			reviewAfter = &value
 			continue
 		}
 		// Positional: session, then path, then BODY (verbatim from here on).
@@ -3495,6 +3481,9 @@ func (e *Executor) UpdateMemory(args []string) *protocol.Response {
 	}
 
 	ctx := context.Background()
+	if reviewAfter != nil {
+		cmdData["review_after"] = *reviewAfter
+	}
 	resp, err := e.sendCommand(ctx, mp, "update_memory", cmdData)
 	if err != nil {
 		return protocol.ErrResponse(err.Error())

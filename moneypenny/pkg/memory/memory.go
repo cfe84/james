@@ -49,6 +49,13 @@ type Node struct {
 	Description string `json:"description,omitempty"`
 	Body        string `json:"body"`
 	Revision    int64  `json:"revision"`
+	NoteMetadata
+}
+
+type NoteMetadata struct {
+	CreatedAt   string  `json:"created_at,omitempty"`
+	UpdatedAt   string  `json:"updated_at,omitempty"`
+	ReviewAfter *string `json:"review_after,omitempty"`
 }
 
 // DatabasePath maps the historical memory directory to its sibling database.
@@ -162,7 +169,10 @@ func open(root string) (_ *database, err error) {
 			title TEXT NOT NULL DEFAULT '',
 			description TEXT NOT NULL DEFAULT '',
 			body TEXT NOT NULL DEFAULT '',
-			revision INTEGER NOT NULL DEFAULT 1
+			revision INTEGER NOT NULL DEFAULT 1,
+			created_at TEXT NOT NULL DEFAULT '',
+			updated_at TEXT NOT NULL DEFAULT '',
+			review_after TEXT
 		);
 		CREATE TABLE IF NOT EXISTS memory_claims (
 			id TEXT PRIMARY KEY,
@@ -190,12 +200,15 @@ func open(root string) (_ *database, err error) {
 	if err != nil {
 		return nil, fmt.Errorf("initialize memory database: %w", err)
 	}
+	if err = migrateNoteMetadata(db); err != nil {
+		return nil, fmt.Errorf("migrate memory note metadata: %w", err)
+	}
 	return &database{DB: db, lock: lock}, nil
 }
 
 func scanNode(row interface{ Scan(...any) error }) (*Node, error) {
 	n := &Node{}
-	if err := row.Scan(&n.Path, &n.Title, &n.Description, &n.Body, &n.Revision); err != nil {
+	if err := row.Scan(&n.Path, &n.Title, &n.Description, &n.Body, &n.Revision, &n.CreatedAt, &n.UpdatedAt, &n.ReviewAfter); err != nil {
 		return nil, err
 	}
 	if n.Description == "" {
@@ -204,7 +217,8 @@ func scanNode(row interface{ Scan(...any) error }) (*Node, error) {
 	return n, nil
 }
 
-const nodeColumns = "path, title, description, body, revision"
+const noteMetadataColumns = "created_at, updated_at, review_after"
+const nodeColumns = "path, title, description, body, revision, " + noteMetadataColumns
 
 // Get returns a complete node, including grandfathered oversized imports.
 func Get(root, path string) (*Node, error) {
@@ -267,11 +281,15 @@ func Children(root, parent string) ([]*Node, error) {
 
 // Set atomically replaces a node and creates any missing ancestors.
 func Set(root, path, body string) (string, error) {
+	return SetWithReview(root, path, body, nil)
+}
+
+func SetWithReview(root, path, body string, reviewAfter *string) (string, error) {
 	norm, err := NormalizePath(path)
 	if err != nil {
 		return "", err
 	}
-	if err := SetBatch(root, []*Node{{Path: norm, Body: body}}); err != nil {
+	if err := SetBatch(root, []*Node{{Path: norm, Body: body, NoteMetadata: NoteMetadata{ReviewAfter: reviewAfter}}}); err != nil {
 		return "", err
 	}
 	return norm, nil
@@ -288,6 +306,9 @@ func normalizeNodes(nodes []*Node, enforceLimit bool) ([]*Node, error) {
 		var err error
 		n.Path, err = NormalizePath(n.Path)
 		if err != nil {
+			return nil, err
+		}
+		if err := normalizeNoteMetadata(&n.NoteMetadata); err != nil {
 			return nil, err
 		}
 		if seen[n.Path] {
@@ -317,7 +338,18 @@ func SetBatch(root string, nodes []*Node) error {
 	return setNodes(root, normalized)
 }
 
-func writeNodes(tx *sql.Tx, nodes []*Node) error {
+func writeNodes(tx *sql.Tx, nodes []*Node, snapshot bool) error {
+	const now = "strftime('%Y-%m-%dT%H:%M:%fZ','now')"
+	query := `INSERT INTO memory_nodes(path,title,description,body,created_at,updated_at,review_after)
+		VALUES (?,?,?,?,` + now + `,` + now + `,NULLIF(?,''))`
+	conflict := `title=excluded.title, description=excluded.description, body=excluded.body,
+		revision=memory_nodes.revision+1, updated_at=excluded.updated_at,
+		review_after=CASE WHEN ? THEN excluded.review_after ELSE memory_nodes.review_after END`
+	if snapshot {
+		query = `INSERT INTO memory_nodes(path,title,description,body,created_at,updated_at,review_after)
+			VALUES (?,?,?,?,?,?,NULLIF(?,''))`
+		conflict += `, created_at=excluded.created_at`
+	}
 	for _, n := range nodes {
 		var ancestors []string
 		if n.Path != "" {
@@ -328,14 +360,20 @@ func writeNodes(tx *sql.Tx, nodes []*Node) error {
 			ancestors = append(ancestors, p)
 		}
 		for _, p := range ancestors {
-			if _, err := tx.Exec("INSERT OR IGNORE INTO memory_nodes(path) VALUES (?)", p); err != nil {
+			ancestor := "INSERT OR IGNORE INTO memory_nodes(path,created_at,updated_at) VALUES (?," + now + "," + now + ")"
+			if snapshot {
+				ancestor = "INSERT OR IGNORE INTO memory_nodes(path) VALUES (?)"
+			}
+			if _, err := tx.Exec(ancestor, p); err != nil {
 				return err
 			}
 		}
-		_, err := tx.Exec(`INSERT INTO memory_nodes(path, title, description, body) VALUES (?, ?, ?, ?)
-			ON CONFLICT(path) DO UPDATE SET title = excluded.title,
-			description = excluded.description, body = excluded.body, revision = memory_nodes.revision + 1`,
-			n.Path, n.Title, n.Description, n.Body)
+		args := []any{n.Path, n.Title, n.Description, n.Body}
+		if snapshot {
+			args = append(args, n.CreatedAt, n.UpdatedAt)
+		}
+		args = append(args, n.ReviewAfter, snapshot || n.ReviewAfter != nil)
+		_, err := tx.Exec(query+" ON CONFLICT(path) DO UPDATE SET "+conflict, args...)
 		if err != nil {
 			return err
 		}
@@ -357,7 +395,7 @@ func setNodes(root string, nodes []*Node) error {
 		return err
 	}
 	defer tx.Rollback()
-	if err := writeNodes(tx, nodes); err != nil {
+	if err := writeNodes(tx, nodes, false); err != nil {
 		return fmt.Errorf("write memory batch: %w", err)
 	}
 	return tx.Commit()
