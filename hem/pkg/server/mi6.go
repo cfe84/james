@@ -153,12 +153,13 @@ func (m *MI6Listener) runOnce() error {
 			continue
 		}
 
-		m.vlog.Printf("MI6 control recv: %s", line)
-
 		var req protocol.Request
 		if err := json.Unmarshal(line, &req); err != nil {
 			m.vlog.Printf("MI6 control: invalid request: %v", err)
 			continue
+		}
+		if req.Noun != "avatar" {
+			m.vlog.Printf("MI6 control recv: %s", line)
 		}
 
 		resp := m.dispatcher.Dispatch(req.Verb, req.Noun, req.Args)
@@ -182,7 +183,9 @@ func (m *MI6Listener) runOnce() error {
 			break
 		}
 
-		m.vlog.Printf("MI6 control send: %s", b[:len(b)-1])
+		if req.Noun != "avatar" {
+			m.vlog.Printf("MI6 control send: %s", b[:len(b)-1])
+		}
 	}
 
 	stdin.Close()

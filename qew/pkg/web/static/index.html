@@ -173,6 +173,10 @@ header h1 span { color: var(--primary); }
 .msg-with-face { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 8px; }
 .msg-with-face > .agent-face { margin-right: 0; }
 .user-face { object-fit: cover; border-radius: 50%; }
+.custom-agent-face { object-fit: cover; border-radius: 50%; image-rendering: auto; }
+.avatar-preview:empty { display: none; }
+.modal label.avatar-remove { display: flex; align-items: center; gap: 8px; }
+.modal .avatar-remove input { width: auto; }
 .msg-role {
   font-size: 0.8em; font-weight: 600; margin-bottom: 4px;
 }
@@ -700,6 +704,7 @@ header h1 span { color: var(--primary); }
           <button data-action="distill">Distill to Memory</button>
           <button data-action="duplicate">Duplicate Session</button>
           <button data-action="edit">Edit Session</button>
+          <button data-action="avatar">Agent Avatar</button>
           <button data-action="move-project">Move to Project</button>
           <button data-action="stop">Stop Session</button>
           <button data-action="complete">Complete Session</button>

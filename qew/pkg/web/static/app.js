@@ -48,6 +48,8 @@
   let soundEnabled = true;
   let userLabel = localStorage.getItem('qewUserLabel') || 'you';
   let userPhoto = localStorage.getItem('qewUserPhoto') || '';
+  let avatarVersions;
+  let avatarRequest = 0;
   // Show persisted train-of-thought (thinking/agent_text) turns. When off, those
   // turns are hidden; live activity for the in-progress turn is still shown while
   // the agent is working. Persisted across reloads.
@@ -1805,7 +1807,7 @@
     const todosHTML = working ? renderTodos(lastTodos, expandedTodos) : '';
     const faces = window.jamesAgentFace;
     const assistantFace = faces.render(currentSession);
-    const humanFace = faces.renderPhoto(userPhoto);
+    const humanFace = faces.renderUserPhoto(userPhoto);
     const withFace = (face, message) => face ? `<div class="msg-with-face">${face}${message}</div>` : message;
     let html = '';
     let skippedThoughts = false;
@@ -7268,6 +7270,10 @@
         if (currentSession) loadChat(); else loadDashboard();
         return;
       }
+      if (msg.event === 'avatars_changed') {
+        refreshAvatars();
+        return;
+      }
       if (msg.event === 'chat_queue') {
         if (currentSession && msg.session_id === currentSession) refreshQueuedChat(currentSession, chatGeneration);
         return;
@@ -7593,21 +7599,52 @@
     btn.title = soundEnabled ? 'Sound on (click to mute)' : 'Sound off (click to unmute)';
   }
 
+  function applyAvatarVersions(versions) {
+    avatarVersions = versions;
+    window.jamesAgentFace.setAvatars(versions);
+    if (currentSession) renderChat(false);
+    else if (lastDashboardData) renderDashboard(lastDashboardData);
+  }
+
+  async function refreshAvatars() {
+    const request = ++avatarRequest;
+    try {
+      const resp = await apiCall('list', 'avatar', []);
+      if (resp.status !== 'ok' || !resp.data || typeof resp.data !== 'object' || Array.isArray(resp.data)) {
+        throw new Error(resp.message || 'Avatar list unavailable');
+      }
+      if (request === avatarRequest) applyAvatarVersions(resp.data);
+    } catch (error) {
+      console.warn('Could not load avatars:', error.message);
+    }
+  }
+
   function openUserLabelModal() {
+    openAvatarModal('user');
+  }
+
+  function openAvatarModal(id) {
+    if (!id) return;
+    const user = id === 'user';
+    const faces = window.jamesAgentFace;
+    const legacy = user && avatarVersions && !Object.hasOwn(avatarVersions, 'user') ? userPhoto : '';
+    const hasPhoto = faces.avatarURL(id) || legacy;
     renderWizardModal(`
-      <h3>Your conversation profile</h3>
-      <label for="user-label-input">Name</label>
-      <input id="user-label-input" type="text" value="${escapeAttr(userLabel === 'you' ? '' : userLabel)}" placeholder="you">
+      <h3>${user ? 'Your conversation profile' : 'Agent avatar'}</h3>
+      ${user ? `<label for="user-label-input">Name</label>
+      <input id="user-label-input" type="text" value="${escapeAttr(userLabel === 'you' ? '' : userLabel)}" placeholder="you">` : ''}
+      <div class="avatar-preview">${user ? faces.renderUserPhoto(userPhoto) : faces.render(id)}</div>
       <label for="user-photo-input">Photo (PNG, JPEG or WebP, up to 5 MiB)</label>
       <input id="user-photo-input" type="file" accept="image/png,image/jpeg,image/webp">
-      ${userPhoto ? `<label class="toggle-row"><input id="user-photo-remove" type="checkbox"> Remove current photo</label>` : ''}
+      ${hasPhoto ? `<label class="avatar-remove"><input id="user-photo-remove" type="checkbox"> ${user ? 'Remove current photo' : 'Restore generated avatar'}</label>` : ''}
+      ${legacy ? '<small>Saving will move your existing browser photo to Hem.</small>' : ''}
       <div id="user-profile-error" role="status"></div>
       <div class="modal-actions">
         <button class="btn-muted" id="user-label-cancel">Cancel</button>
         <button class="btn" id="user-label-save">Save</button>
       </div>`);
     const input = document.getElementById('user-label-input');
-    input.focus();
+    input?.focus();
     document.getElementById('user-label-cancel').addEventListener('click', closeWizard);
     const photoInput = document.getElementById('user-photo-input');
     const remove = document.getElementById('user-photo-remove');
@@ -7616,25 +7653,33 @@
     save.addEventListener('click', async () => {
       save.disabled = true;
       error.textContent = '';
-      const label = input.value.trim() || 'you';
       const file = photoInput.files[0];
-      let photo = remove?.checked ? '' : userPhoto;
       try {
-        if (file) photo = await window.jamesAgentFace.readPhoto(file);
+        const photo = file ? await faces.readPhoto(file) : remove?.checked ? '' : legacy || undefined;
         if (!save.isConnected) return;
-        if (photo) localStorage.setItem('qewUserPhoto', photo);
-        else localStorage.removeItem('qewUserPhoto');
-        localStorage.setItem('qewUserLabel', label);
+        if (photo !== undefined) {
+          const resp = await apiCall('set', 'avatar', [id, photo]);
+          if (resp.status !== 'ok') throw new Error(resp.message || 'Could not save avatar');
+          if (user) {
+            userPhoto = '';
+            localStorage.removeItem('qewUserPhoto');
+          }
+          ++avatarRequest;
+          applyAvatarVersions({ ...avatarVersions, [id]: resp.data.version });
+          refreshAvatars();
+        }
+        if (user) {
+          const label = input.value.trim() || 'you';
+          localStorage.setItem('qewUserLabel', label);
+          userLabel = label;
+        }
       } catch (e) {
         error.textContent = e.message;
         save.disabled = false;
         return;
       }
-      userLabel = label;
-      userPhoto = photo;
-      closeWizard();
-      lastChatHTML = '';
-      renderChat();
+      if (save.isConnected) closeWizard();
+      if (currentSession) renderChat(false);
     });
   }
 
@@ -7808,6 +7853,7 @@
     else if (action === 'distill') distillSession();
     else if (action === 'duplicate') openDuplicateWizard();
     else if (action === 'edit') showEditSessionModal();
+    else if (action === 'avatar') openAvatarModal(currentSession);
     else if (action === 'move-project') showMoveToProjectModal();
     else if (action === 'stop') stopSession();
     else if (action === 'complete') completeSession();
@@ -8326,6 +8372,7 @@
   }).catch(() => {});
 
   // Initial load.
+  refreshAvatars();
   Promise.all([loadProjects(), loadTraitsCache(), loadDashboard()]).then(() => {
     setConnectionState(true);
     connectPushStream();

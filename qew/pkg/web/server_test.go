@@ -56,7 +56,7 @@ func TestInstallableQewRetainsAuthentication(t *testing.T) {
 	if !requiredSizes["192x192"] || !requiredSizes["512x512"] {
 		t.Fatal("manifest does not provide both launcher icon sizes")
 	}
-	for _, path := range []string{manifest.StartURL, "/api", "/app.js"} {
+	for _, path := range []string{manifest.StartURL, "/api", "/app.js", "/avatars/user"} {
 		w := get(path, false)
 		if w.Code != http.StatusFound || w.Header().Get("Location") != "/login" {
 			t.Fatalf("unauthenticated %s: status %d, location %q", path, w.Code, w.Header().Get("Location"))

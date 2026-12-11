@@ -120,6 +120,7 @@ func (s *Server) routes() (http.Handler, error) {
 
 	// API endpoint: POST /api — proxy to Hem.
 	mux.HandleFunc("/api", s.requireAuth(s.csrfProtect(s.handleAPI)))
+	mux.HandleFunc("GET /avatars/{id}", s.requireAuth(s.handleAvatar))
 	mux.HandleFunc("/artifacts/", s.requireAuth(s.csrfProtect(s.handleArtifact)))
 	// Preview assets use a short-lived, artifact-scoped capability URL because
 	// sandboxed documents have an opaque origin and cannot send login cookies.
@@ -219,7 +220,9 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) logRequest(transport string, req Request) {
-	if req.Verb == "resolve" && req.Noun == "questionnaire" {
+	if req.Noun == "avatar" {
+		s.vlog.Printf("%s: %s avatar", transport, req.Verb)
+	} else if req.Verb == "resolve" && req.Noun == "questionnaire" {
 		s.vlog.Printf("%s: resolve questionnaire", transport)
 	} else if req.Verb == "edit" && req.Noun == "queued-message" {
 		s.vlog.Printf("%s: edit queued-message", transport)

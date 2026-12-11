@@ -495,6 +495,12 @@ func (e *Executor) Dispatch(verb, noun string, args []string) *protocol.Response
 }
 
 func (e *Executor) dispatch(verb, noun string, args []string, callerID string) *protocol.Response {
+	if noun == "avatar" {
+		if callerID != "" {
+			return protocol.ErrResponse("avatars are only available to operators")
+		}
+		return e.avatarCommand(verb, args)
+	}
 	// Check for help flag in args.
 	for _, a := range args {
 		if a == "-h" || a == "--help" {

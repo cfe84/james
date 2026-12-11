@@ -103,7 +103,9 @@ func (s *Server) handleConn(conn net.Conn) {
 		return
 	}
 
-	if req.Verb == "resolve" && req.Noun == "questionnaire" {
+	if req.Noun == "avatar" {
+		s.vlog.Printf("request: %s avatar", req.Verb)
+	} else if req.Verb == "resolve" && req.Noun == "questionnaire" {
 		s.vlog.Printf("request: resolve questionnaire")
 	} else if req.Verb == "edit" && req.Noun == "queued-message" {
 		s.vlog.Printf("request: edit queued-message")

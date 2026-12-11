@@ -149,6 +149,13 @@ CREATE TABLE IF NOT EXISTS processed_schedule_ready (
     ready_at DATETIME NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS avatars (
+    id TEXT PRIMARY KEY,
+    session_id TEXT REFERENCES sessions(session_id) ON DELETE CASCADE,
+    photo TEXT NOT NULL,
+    version TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS defaults (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL

@@ -2036,9 +2036,14 @@ session ID, including for unnamed sessions. Renames and compaction preserve
 the face; a copied session gets its own. Attributed agent messages use the
 sender's face. Faces are decorative and retain readable names.
 
-The Qew chat's person button lets you choose or remove your own photo for
-human messages. PNG, JPEG and WebP files up to 5 MiB are accepted. Like your
-conversation name, the photo is stored in this browser and is not sent to James.
+In Qew, **Actions → Agent Avatar** lets you replace an agent's generated face
+with a photo or restore the generated face. The person button lets you choose
+or remove your own conversation photo. Both photos are stored on Hem and are
+visible across browsers connected to that Hem; the human display name stays
+browser-local. Saving the profile migrates an existing browser-only photo if
+Hem has not yet been configured. PNG, JPEG and WebP files up to 5 MiB are
+accepted and cropped to a square. Custom agent photos are not inherited by
+duplicates and are removed when the tracked session is deleted.
 
 Nicknames serve three purposes:
 

@@ -5,8 +5,12 @@
     root.jamesAgentFace = factory();
   }
 })(typeof window !== 'undefined' ? window : globalThis, function () {
+  let versions = {};
+
   function render(sessionID) {
     if (!sessionID) return '';
+    const url = avatarURL(sessionID);
+    if (url) return `<img class="agent-face custom-agent-face" src="${url}" width="32" height="32" loading="lazy" alt="">`;
     let state = 2166136261;
     for (const character of sessionID) {
       state = Math.imul(state ^ character.codePointAt(0), 16777619) >>> 0;
@@ -51,6 +55,21 @@
     return `<img class="user-face" src="${data}" width="32" height="32" alt="">`;
   }
 
+  function avatarURL(id) {
+    const version = versions[id];
+    return /^[a-f0-9]{64}$/.test(version) ? `/avatars/${encodeURIComponent(id)}?v=${version}` : '';
+  }
+
+  function renderUserPhoto(legacyPhoto) {
+    const url = avatarURL('user');
+    if (url) return `<img class="user-face" src="${url}" width="32" height="32" alt="">`;
+    return Object.hasOwn(versions, 'user') ? '' : renderPhoto(legacyPhoto);
+  }
+
+  function setAvatars(data) {
+    versions = data;
+  }
+
   async function readPhoto(file) {
     if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024) {
       throw new Error('Choose a PNG, JPEG or WebP image up to 5 MiB.');
@@ -73,5 +92,5 @@
     }
   }
 
-  return Object.freeze({ render, renderPhoto, readPhoto });
+  return Object.freeze({ render, renderPhoto, renderUserPhoto, avatarURL, setAvatars, readPhoto });
 });

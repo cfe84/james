@@ -63,6 +63,22 @@ test('conversation photos render only bounded PNG data URLs', () => {
   }
 });
 
+test('server avatar overrides preserve generated faces and suppress removed legacy photos', () => {
+  const version = 'a'.repeat(64);
+  const legacy = 'data:image/png;base64,AAAA';
+  try {
+    agentFace.setAvatars({ agent: version, user: version });
+    assert.match(agentFace.render('agent'), /src="\/avatars\/agent\?v=a{64}"/);
+    assert.match(agentFace.render('another'), /<svg/);
+    assert.match(agentFace.renderUserPhoto(legacy), /src="\/avatars\/user\?v=a{64}"/);
+    agentFace.setAvatars({ user: '' });
+    assert.match(agentFace.render('agent'), /<svg/);
+    assert.equal(agentFace.renderUserPhoto(legacy), '');
+  } finally {
+    agentFace.setAvatars({});
+  }
+});
+
 test('chat header preserves escaped labels without repeating the message face', () => {
   const title = {};
   const context = vm.createContext({
