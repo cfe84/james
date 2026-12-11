@@ -79,23 +79,39 @@ test('server avatar overrides preserve generated faces and suppress removed lega
   }
 });
 
-test('chat header preserves escaped labels without repeating the message face', () => {
+test('chat header shows the selected agent avatar beside escaped labels', () => {
   const title = {};
+  const avatar = {};
+  const refreshes = [];
+  const version = 'a'.repeat(64);
   const context = vm.createContext({
     window: { jamesAgentFace: agentFace },
-    document: { getElementById: () => title },
+    document: { getElementById: id => id === 'chat-avatar' ? avatar : title },
+    currentSession: 'ian-session',
+    renderChat: () => refreshes.push('chat'),
     parentSessionStack: [], currentSessionNick: 'Ian', currentSessionName: '<Review>',
     escapeHtml: text => text.replaceAll('<', '&lt;'),
   });
   vm.runInContext(app.slice(app.indexOf('  function setChatTitle()'),
     app.indexOf('  async function openChat(')), context);
-  context.setChatTitle();
-  assert.match(title.innerHTML, /class="session-nick">Ian/);
-  assert.match(title.innerHTML, /&lt;Review>/);
-  assert.doesNotMatch(title.innerHTML, /<svg/);
-  context.currentSessionNick = '';
-  context.setChatTitle();
-  assert.doesNotMatch(title.innerHTML, /<svg/);
+  vm.runInContext(app.slice(app.indexOf('  function applyAvatarVersions('),
+    app.indexOf('  async function refreshAvatars(')), context);
+  try {
+    context.setChatTitle();
+    assert.match(title.innerHTML, /class="session-nick">Ian/);
+    assert.match(title.innerHTML, /&lt;Review>/);
+    assert.match(avatar.innerHTML, /<svg/);
+    context.applyAvatarVersions({ 'ian-session': version });
+    assert.match(avatar.innerHTML, /src="\/avatars\/ian-session\?v=a{64}"/);
+    assert.deepEqual(refreshes, ['chat']);
+    context.currentSession = 'other-session';
+    context.currentSessionNick = '';
+    context.setChatTitle();
+    assert.match(avatar.innerHTML, /<svg/);
+    assert.doesNotMatch(title.innerHTML, /session-nick/);
+  } finally {
+    agentFace.setAvatars({});
+  }
 });
 
 test('artifact cards offer View only for supported files and escape metadata', () => {

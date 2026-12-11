@@ -1229,7 +1229,9 @@ changes, queue cleanup, log-rotation changes, or a claim of fixing the live RAM 
 
     Qew's shared `agent-face.js` renderer hashes the James session ID, not
     the nickname or provider session ID. Dashboard rows, the quick switcher,
-    and conversation messages reuse its decorative 32×32 SVGs. Conversation
+    and conversation messages reuse the avatar renderer at 32×32. The
+    conversation header uses the same renderer at 64×64, independently of
+    title truncation, and refreshes it when the avatar catalog changes. Conversation
     turns use the current session ID for assistant replies and the source ID
     for attributed agent messages. Qew reuses the profile photo picker for
     agent overrides and center-crops uploads to 128×128 PNGs. Hem validates

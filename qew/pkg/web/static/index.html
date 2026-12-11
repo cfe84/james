@@ -141,8 +141,18 @@ header h1 span { color: var(--primary); }
   padding: 12px 0;
   border-bottom: 1px solid var(--surface2); margin-bottom: 12px; flex-shrink: 0;
 }
-/* Line 1: back arrow, agent name, moneypenny. */
+/* Line 1: back arrow, avatar, agent name, moneypenny. */
 .chat-header-line1 { display: flex; align-items: center; min-width: 0; }
+#chat-avatar { flex-shrink: 0; }
+#chat-avatar .agent-face { display: block; width: 64px; height: 64px; }
+#chat-mp { max-width: 35%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 600px) {
+  .chat-header-line1 { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; }
+  #chat-back, #chat-avatar { grid-row: 1 / span 2; }
+  #chat-title { grid-column: 3 / span 2; align-self: end; }
+  #chat-mp, #chat-context { grid-row: 2; align-self: start; }
+  .chat-header-line1 #chat-mp { max-width: none; margin-left: 0; }
+}
 /* Line 2: context %, override selects, conversation toggles, Actions menu (right-aligned). */
 .chat-header-line2 {
   display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0;
@@ -671,6 +681,7 @@ header h1 span { color: var(--primary); }
     <div class="chat-header">
       <div class="chat-header-line1">
         <span class="back" id="chat-back">←</span>
+        <div id="chat-avatar" aria-hidden="true"></div>
         <h2 id="chat-title">Chat</h2>
         <span class="chat-mp" id="chat-mp"></span>
         <span class="chat-mp" id="chat-context" title="Context usage (custom compaction)"></span>

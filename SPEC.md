@@ -2030,8 +2030,8 @@ New projects have no agent override unless one is specified. Use `--agent=` to c
 
 A session may have an optional short **nickname** (e.g. `ian`) — a hem-level alias that makes sessions easier to reference and identify.
 
-Qew displays an automatic 32×32 pixel face in the dashboard, quick switcher
-and beside conversation messages. Faces are generated from the stable James
+Qew displays an avatar at 64×64 beside the conversation title and at 32×32
+in the dashboard, quick switcher, and beside messages. Default faces are generated from the stable James
 session ID, including for unnamed sessions. Renames and compaction preserve
 the face; a copied session gets its own. Attributed agent messages use the
 sender's face. Faces are decorative and retain readable names.

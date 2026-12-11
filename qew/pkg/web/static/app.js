@@ -1235,6 +1235,7 @@
   // setChatTitle renders the chat header title, prefixing the (styled) nickname
   // and a Subagent marker when applicable.
   function setChatTitle() {
+    document.getElementById('chat-avatar').innerHTML = window.jamesAgentFace.render(currentSession);
     const prefix = parentSessionStack.length > 0 ? 'Subagent: ' : '';
     const nickHtml = currentSessionNick
       ? `<span class="session-nick">${escapeHtml(currentSessionNick)}</span> · `
@@ -7602,7 +7603,10 @@
   function applyAvatarVersions(versions) {
     avatarVersions = versions;
     window.jamesAgentFace.setAvatars(versions);
-    if (currentSession) renderChat(false);
+    if (currentSession) {
+      setChatTitle();
+      renderChat(false);
+    }
     else if (lastDashboardData) renderDashboard(lastDashboardData);
   }
 
