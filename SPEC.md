@@ -2062,6 +2062,8 @@ keep their existing attribution.
 
 Agents message through `gadgets agents message` (global grant) or `gadgets subagents message` (direct parent/child scope). Moneypenny derives source identity from the session credential, and Hem resolves its preferred display name (nick, then session name). Moneypenny persists source ID and display name with the destination conversation turn, including queued delivery when busy. Parent replies use the callback role. Qew and the TUI show agent-authored prompts with a red `🕴️` source label; ordinary human prompts keep the blue `🧑‍💻` label. Qew's **person** button lets each browser choose its local human display name.
 
+Successful agent-message responses report `accepted: true` for both immediate delivery and queued delivery. `queued` distinguishes the two; neither field means the recipient has completed the work.
+
 ### Setting / clearing a nick
 
 - `hem create session … --nick NICK` assigns the nick and prepends the identity block.

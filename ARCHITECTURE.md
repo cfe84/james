@@ -1246,6 +1246,10 @@ changes, queue cleanup, log-rotation changes, or a claim of fixing the live RAM 
 
 35c. **Agent-to-agent message attribution**: The authenticated gadgets endpoint supplies the source James session ID server-side; identity is not trusted from an agent-provided `--from` flag or environment override. Hem resolves the source display label from nick/name/short ID and sends `source_session_id` and `source_name` on `ContinueSessionData` or `CreateSessionData`. These persist with conversation turns and queued prompts, preserving provenance for messages and initial subagent prompts. Parent replies use the `callback` role. Renderers use `source_session_id` to distinguish agent-authored user turns, rendering their source label with a red `🕴️` rather than the human blue `🧑‍💻`; `source_name` supplies the name. Qew retains its browser-local `qewUserLabel` preference for human messages. Legacy administrative Hem attribution support is not gadget authorization and is not advertised to agents.
 
+Hem acknowledges a gadget message as accepted only after the destination
+Moneypenny accepts the continuation or queue request. The acknowledgement
+does not report execution completion.
+
 Qew renders attributed user turns and callbacks with native disclosure controls.
 The first line previews the body; open disclosures survive transcript refreshes
 by their persisted turn IDs without changing the saved conversation.

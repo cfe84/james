@@ -821,6 +821,10 @@ func TestGadgetRoutingCreateAndMessage(t *testing.T) {
 		if response.Status != "ok" {
 			t.Fatal(response.Message)
 		}
+		var ack SessionContinuedResult
+		if err := json.Unmarshal(response.Data, &ack); err != nil || !ack.Accepted || !ack.Queued || ack.SessionID != target {
+			t.Fatalf("queued message was not acknowledged: %s (%v)", response.Data, err)
+		}
 		for _, wantMethod := range []string{"continue_session", "queue_prompt"} {
 			command = next()
 			data = command.Data.(map[string]any)

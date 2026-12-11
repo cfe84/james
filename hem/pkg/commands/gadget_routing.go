@@ -482,5 +482,5 @@ func (e *Executor) messageGadgetAgent(source, target *store.Session, body string
 		return protocol.ErrResponse(err.Error())
 	}
 	e.invalidateMPCache(mp.Name)
-	return protocol.OKResponse(SessionContinuedResult{SessionID: target.SessionID, Async: !queued, Queued: queued})
+	return protocol.OKResponse(SessionContinuedResult{SessionID: target.SessionID, Async: !queued, Queued: queued, Accepted: true})
 }
