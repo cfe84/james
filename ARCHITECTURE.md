@@ -1023,6 +1023,8 @@ hem/
    moves into row details/selected-row context.
    Nicknames reuse the existing prefix presentation (`session-nick` in Qew,
    `nickname · name` in the TUI) rather than a separate workstream style.
+   Qew workstream rows reserve the same fold-toggle column even when no
+   toggle is available, then apply indentation only for hierarchy depth.
    The TUI's existing All sessions screen uses `L`; on expandable parent rows
    `h`/`l` fold/unfold using the same
    disclosure path as Left/Right in both clients.

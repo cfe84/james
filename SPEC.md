@@ -2366,6 +2366,7 @@ qew --development --listen 127.0.0.1:8077
 ## Features
 
 - **Dashboard**: Uses the same typed, expandable workstreams and attention/execution counts as the TUI dashboard. Existing push/watch refresh and fallback polling are unchanged.
+  Top-level avatars and names align whether or not an agent has a fold toggle; subagents remain indented.
 - **Group by project (Qew)**: The **Manage** menu has an off-by-default toggle
   grouping only **Quiet** workstreams by their root session's project.
   Project headings are alphabetical, with **No project** last. Parent/subsession

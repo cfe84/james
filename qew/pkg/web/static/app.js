@@ -658,8 +658,8 @@
         ? `${w.active} active · ${w.running} running · ${w.unread} unread${w.requests ? ` · ${w.requests} need attention` : ''}${w.unavailable ? ` · ${w.unavailable} unavailable` : ''}`
         : '';
       return `
-        ${expandable ? `<button class="workstream-expand" data-expand="${escapeAttr(e.rootId)}" aria-expanded="${dashExpanded.has(e.rootId)}" aria-label="Toggle agents in ${escapeAttr(e.name)}">${dashExpanded.has(e.rootId) ? '▾' : '▸'}</button>` : ''}
-        <span class="workstream-main" style="padding-left:${(root ? 0 : 44) + Math.min(e.depth, 6) * 16}px">
+        ${expandable ? `<button class="workstream-expand" data-expand="${escapeAttr(e.rootId)}" aria-expanded="${dashExpanded.has(e.rootId)}" aria-label="Toggle agents in ${escapeAttr(e.name)}">${dashExpanded.has(e.rootId) ? '▾' : '▸'}</button>` : '<span class="workstream-expand-spacer" aria-hidden="true"></span>'}
+        <span class="workstream-main" style="padding-left:${Math.min(e.depth, 6) * 16}px">
           <span class="session-name">${nickPrefix}${escapeHtml(displayName)}</span>
           ${e.projectContext ? `<span class="workstream-summary">Parent context · ${escapeHtml(e.project || 'No project')} (excluded)</span>`
             : e.project ? `<span class="session-project">${escapeHtml(e.project)}</span>` : ''}
