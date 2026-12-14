@@ -2411,6 +2411,7 @@ qew --development --listen 127.0.0.1:8077
   through nested sessions to the dashboard, not the prior login page. Forward
   reopens the session; reloads preserve navigation and direct session links get
   a dashboard entry behind them. Drafts are preserved while navigating.
+- **Conversation host (Qew)**: A subagent shows its own Moneypenny, not its parent's. If the host is unknown on navigation, the header waits for the subagent's session details.
 - **Queued messages (Qew)**: Pending operator messages are loaded from
   Moneypenny, so they appear after a page refresh without relying on optimistic
   bubbles. Each has **Edit** and **Cancel** while waiting; an edit preserves

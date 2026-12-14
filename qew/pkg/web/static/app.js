@@ -378,14 +378,15 @@
     }
     // Model options (default entry first).
     const sessAtStart = currentSession;
+    const hostAtStart = currentSessionMP;
     let models = [];
     let modelError = '';
     try {
-      models = await loadModels(currentSessionMP, agent);
+      models = await loadModels(hostAtStart, agent);
     } catch (error) {
       modelError = modelLoadErrorOption(error);
     }
-    if (currentSession !== sessAtStart) return;
+    if (currentSession !== sessAtStart || currentSessionMP !== hostAtStart) return;
     let opts = `<option value="">Default (${escapeHtml(sessionDefaultModel || 'agent default')})</option>`;
     let found = !overrideModel;
     for (const m of models) {
@@ -1315,7 +1316,7 @@
   window._openSubagent = function(sessionId, name, mp) {
     // Push current session onto parent stack.
     parentSessionStack.push({ id: currentSession, name: currentSessionName, mp: currentSessionMP });
-    openChat(sessionId, name, mp || currentSessionMP);
+    openChat(sessionId, name, mp);
   };
 
   function cacheChatDraft() {
@@ -1502,7 +1503,8 @@
         if (titleDirty) {
           setChatTitle();
         }
-        if (showResp.data.moneypenny && !currentSessionMP) {
+        const hostChanged = showResp.data.moneypenny && showResp.data.moneypenny !== currentSessionMP;
+        if (hostChanged) {
           currentSessionMP = showResp.data.moneypenny;
           document.getElementById('chat-mp').textContent = '@ ' + currentSessionMP;
         }
@@ -1535,6 +1537,8 @@
           sessionDefaultModel = showResp.data.model || '';
           sessionDefaultEffort = showResp.data.effort || '';
           sessionDefaultContext = showResp.data.context_tier || '';
+          populateOverrideSelects();
+        } else if (hostChanged) {
           populateOverrideSelects();
         }
       }

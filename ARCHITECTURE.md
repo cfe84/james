@@ -1250,6 +1250,9 @@ Hem acknowledges a gadget message as accepted only after the destination
 Moneypenny accepts the continuation or queue request. The acknowledgement
 does not report execution completion.
 
+Qew does not inherit the parent's Moneypenny when opening a subagent. Session
+details take precedence over navigation hints for the header and model catalog.
+
 Qew renders attributed user turns and callbacks with native disclosure controls.
 The first line previews the body; open disclosures survive transcript refreshes
 by their persisted turn IDs without changing the saved conversation.

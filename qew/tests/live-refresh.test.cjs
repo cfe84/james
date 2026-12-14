@@ -458,13 +458,16 @@ test('session Back/Forward stays in Qew across nested sessions, reloads and deep
       app.indexOf("  window.addEventListener('hashchange'")), context);
     context.initializeRouteHistory();
     if (deepLink) context.handleRoute();
-    else await context.openChat('parent');
+    else await context.openChat('parent', 'Parent', 'mac');
+    if (deepLink) context.currentSessionMP = 'mac';
     assert.equal(context.currentSession, 'parent');
     assert.equal(entries[index - 1].url.hash, '');
     assert.equal(entries[index - 1].url.pathname, '/');
     context.document.getElementById('chat-input').value = 'parent draft';
-    context.window._openSubagent('child', 'Child', 'windows');
-    assert.equal(context.currentSessionMP, 'windows');
+    context.window._openSubagent('child', 'Child');
+    assert.equal(context.currentSessionMP, '');
+    assert.equal(context.document.getElementById('chat-mp').textContent, '');
+    assert.equal(context.parentSessionStack[0].mp, 'mac');
     context.document.getElementById('chat-input').value = 'child draft';
     context.history.back();
     assert.equal(context.currentSession, 'parent');
@@ -1880,6 +1883,7 @@ function browser({ stableReconcile = false, reconcileRevision = 1, pushFirst = t
   let timerID = 0;
   let history = { conversation: [], total: 0 };
   let report = {};
+  let sessionDetails;
   let queue;
   let pending = null;
   let rejectNext = false;
@@ -1928,8 +1932,13 @@ function browser({ stableReconcile = false, reconcileRevision = 1, pushFirst = t
       }
       return Promise.resolve(response);
     },
-    optionalCall: async (verb, noun, args) => verb === 'activity' && args.includes('--queue') && queue
-      ? { status: 'ok', data: { activity: [], queue } } : null,
+    optionalCall: async (verb, noun, args) => {
+      if (verb === 'show' && sessionDetails) return { status: 'ok', data: sessionDetails };
+      return verb === 'activity' && args.includes('--queue') && queue
+        ? { status: 'ok', data: { activity: [], queue } } : null;
+    },
+    refreshSkillSuggestions() {},
+    populateOverrideSelects() { calls.push({ modelsFor: context.controls.host() }); },
     supportsTodos: agent => agent === 'copilot' || agent === 'opencode',
     syncTodosToggle() {},
     syncSchedulesToggle() {},
@@ -1954,8 +1963,10 @@ function browser({ stableReconcile = false, reconcileRevision = 1, pushFirst = t
       loadChat, loadDashboard, connectPushStream, startChatPoll, startDashboardPoll,
       resolveAttention,
       acknowledgeRenderedSnapshot,
-      navigate(id) {
+      host() { return currentSessionMP; },
+      navigate(id, host) {
         currentSession = id;
+        currentSessionMP = host || '';
         if (typeof chatGeneration !== 'undefined') chatGeneration++;
         if (typeof generation !== 'undefined') generation = chatGeneration;
         requestActiveWatch();
@@ -1975,6 +1986,8 @@ function browser({ stableReconcile = false, reconcileRevision = 1, pushFirst = t
   return {
     ...context.controls, calls, rendered, sockets, socketMessages, notifications, errors,
     report(value) { report = value; },
+    sessionDetails(value) { sessionDetails = value; },
+    hostLabel() { return elements.get('chat-mp')?.textContent; },
     queue(value) { queue = value; },
     banner() { return elements.get('chat-attention'); },
     history(content) {
@@ -2088,6 +2101,18 @@ test('attention popovers retain the session name and tolerate unavailable sound'
   backgroundAlerts = true;
   await context.showNotification('Deploy', 'session', 'Needs action', 'Sign in.');
   assert.equal(warnings.length, 3, 'Web Push prevents duplicate system notifications');
+});
+
+test('session details replace a stale host hint and refresh host-specific models', async () => {
+  const page = browser({ stableReconcile: true });
+  page.navigate('child', 'stale-host');
+  page.sessionDetails({ agent: 'copilot', moneypenny: 'child-host' });
+  await page.loadChat();
+  assert.equal(page.hostLabel(), '@ child-host');
+  page.sessionDetails({ agent: 'copilot', moneypenny: 'new-host' });
+  await page.loadChat();
+  assert.equal(page.hostLabel(), '@ new-host');
+  assert.deepEqual(page.calls.filter(call => call.modelsFor).map(call => call.modelsFor), ['child-host', 'new-host']);
 });
 
 test('a fresh conversation loads its queued messages and updates them without a transcript change', async () => {
