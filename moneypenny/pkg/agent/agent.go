@@ -1145,8 +1145,9 @@ func (r *Runner) runCopilotStreaming(cmd *exec.Cmd, buf *activityBuffer, session
 	var resultText string
 	var lastRawEvent string
 	var receivedResult bool
-	// Copilot has no separate "result" event: the answer is conveyed purely
-	// through assistant.message events. The model emits narration before each
+	var completionSummary string
+	// Copilot normally sends reply text in assistant.message events.
+	// The model emits narration before each
 	// tool call ("Now let me look at X") as its own assistant.message, then
 	// emits its final answer as another assistant.message. Accumulating *every*
 	// message into the reply made it very chatty (all the preambles leaked into
@@ -1292,6 +1293,16 @@ func (r *Runner) runCopilotStreaming(cmd *exec.Cmd, buf *activityBuffer, session
 		case "tool.execution_complete":
 			// Could log tool results, but we mainly care about tool starts for activity.
 
+		case "session.task_complete":
+			completionSummary = ""
+			if success, _ := data["success"].(bool); success {
+				summary, _ := data["summary"].(string)
+				completionSummary = strings.TrimSpace(truncStr(summary, maxCopilotItemBytes))
+			}
+
+		case "user.message":
+			completionSummary = ""
+
 		case "result":
 			r.vlog.Printf("copilot stream: result event: %s", truncStr(line, 500))
 			receivedResult = true
@@ -1312,8 +1323,7 @@ func (r *Runner) runCopilotStreaming(cmd *exec.Cmd, buf *activityBuffer, session
 
 		case "assistant.message_delta", "assistant.turn_end",
 			"session.mcp_server_status_changed", "session.mcp_servers_loaded",
-			"session.tools_updated", "session.background_tasks_changed",
-			"user.message":
+			"session.tools_updated", "session.background_tasks_changed":
 			// Skip ephemeral/informational events.
 
 		default:
@@ -1352,7 +1362,7 @@ func (r *Runner) runCopilotStreaming(cmd *exec.Cmd, buf *activityBuffer, session
 		// the positional heuristic here (that would reintroduce commentary
 		// leakage); an empty reply is correct when the turn ended on tool work.
 		if !anyFinal {
-			r.vlog.Printf("copilot stream: phase labels present but no final_answer content; reply will be empty")
+			r.vlog.Printf("copilot stream: phase labels present but no final_answer content")
 		}
 	} else {
 		// Fallback (older Copilot builds without phase): the reply is the
@@ -1444,6 +1454,9 @@ func (r *Runner) runCopilotStreaming(cmd *exec.Cmd, buf *activityBuffer, session
 	}
 	if scanErr != nil {
 		return nil, fmtAgentErrorFull(fmt.Errorf("reading copilot stream: %w", scanErr), stderrBuf, resultText, lastRawEvent)
+	}
+	if resultText == "" {
+		resultText = completionSummary
 	}
 	return &Result{Text: strings.TrimSpace(resultText)}, nil
 }

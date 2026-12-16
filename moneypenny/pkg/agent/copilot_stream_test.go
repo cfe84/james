@@ -200,6 +200,41 @@ func TestCopilotStreamingPhaseNoFinalAnswer(t *testing.T) {
 	}
 }
 
+func TestCopilotStreamingCompletionSummary(t *testing.T) {
+	const toolOnly = `{"type":"assistant.message","data":{"content":"","toolRequests":[{"name":"task_complete","arguments":{"summary":"Not a confirmed reply"}}]}}
+{"type":"tool.execution_start","data":{"toolName":"task_complete","toolCallId":"finish","arguments":{"summary":"Not a confirmed reply"}}}
+{"type":"tool.execution_complete","data":{"toolCallId":"finish","success":true,"result":{"content":"Completed the check."}}}
+`
+	const completed = `{"type":"session.task_complete","data":{"success":true,"summary":"  Completed the check.  "}}
+`
+	for _, tc := range []struct {
+		name, events, want string
+		exitCode           int
+	}{
+		{"completion only", completed, "Completed the check.", 0},
+		{"normal reply wins", completed + `{"type":"assistant.message","data":{"phase":"final_answer","content":"Final answer"}}`, "Final answer", 0},
+		{"failed completion", `{"type":"session.task_complete","data":{"success":false,"summary":"Not a reply"}}`, "", 0},
+		{"tool request only", "", "", 0},
+		{"previous prompt", completed + `{"type":"user.message","data":{}}`, "", 0},
+		{"nonzero exit", completed + `{"type":"result","data":{"exitCode":1}}`, "", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newTestRunner(func(string, string, string) {})
+			cmd := fakeCopilotExitCmd(t, toolOnly+tc.events, tc.exitCode)
+			got, err := r.runCopilotStreaming(cmd, newActivityBuffer(30), "session", &bytes.Buffer{}, true)
+			if tc.exitCode != 0 {
+				if err == nil {
+					t.Fatal("completion summary masked a failed run")
+				}
+				return
+			}
+			if err != nil || got.Text != tc.want {
+				t.Fatalf("reply = %+v, error = %v; want %q", got, err, tc.want)
+			}
+		})
+	}
+}
+
 // TestCopilotStreamingPreamblesGoToThoughts verifies that pre-tool narration
 // (assistant.message events carrying tool calls) is routed to the train of
 // thought (persisted as agent_text), and only the trailing no-tool message
