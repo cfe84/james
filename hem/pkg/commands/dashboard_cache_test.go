@@ -170,9 +170,10 @@ func TestWorkstreamProjection(t *testing.T) {
 		all           bool
 		streams, size int
 	}{
-		{"active", "", false, 2, 3},
+		{"hide completed parent's branch", "", false, 1, 0},
 		{"completed visible", "", true, 2, 4},
-		{"project ancestor context", "selected", false, 1, 3},
+		{"filtered branch stays hidden", "selected", false, 0, 0},
+		{"project ancestor context with completed visible", "selected", true, 1, 4},
 		{"no matching project", "absent", true, 0, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -184,6 +185,12 @@ func TestWorkstreamProjection(t *testing.T) {
 				return
 			}
 			w := got.Workstreams[0]
+			if tc.size == 0 {
+				if w.RootSessionID != "other" || w.Section != "quiet" || w.Active != 1 || w.Unread != 0 || w.Running != 0 {
+					t.Fatalf("hidden branch affected the dashboard: %+v", w)
+				}
+				return
+			}
 			if w.RootSessionID != "parent" || len(w.Sessions) != tc.size ||
 				w.Section != "needs_you" || w.Running != 1 || w.Unread != 1 || w.Active != 2 {
 				t.Fatalf("wrong hierarchy/counts: %+v", w)
@@ -197,6 +204,24 @@ func TestWorkstreamProjection(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestWorkstreamPrunesCompletedNestedBranch(t *testing.T) {
+	sessions := []protocol.DashboardSession{
+		{SessionID: "root", Execution: "idle"},
+		{SessionID: "closed", ParentSessionID: "root", Execution: "idle", Completed: true},
+		{SessionID: "hidden", ParentSessionID: "closed", Execution: "working", Unread: true},
+		{SessionID: "sibling", ParentSessionID: "root", Execution: "idle"},
+	}
+	got := buildWorkstreams(sessions, "", false)
+	if len(got.Workstreams) != 1 {
+		t.Fatalf("unexpected workstreams: %+v", got.Workstreams)
+	}
+	w := got.Workstreams[0]
+	if len(w.Sessions) != 2 || w.Sessions[0].SessionID != "root" || w.Sessions[1].SessionID != "sibling" ||
+		w.Section != "quiet" || w.Active != 2 || w.Running != 0 || w.Unread != 0 {
+		t.Fatalf("completed nested branch affected visible work: %+v", w)
 	}
 }
 

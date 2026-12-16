@@ -924,7 +924,9 @@ hem/
    session can remain unread without claiming it is ready or running.
    Missing parents become flagged roots. Cycles are flagged and one edge is
    broken at the lowest session ID, so every eligible session appears once.
-   Project filtering retains ancestor context and completed bridges to live work.
+   The projection prunes descendants below completed sessions unless `--all`
+   is set, before aggregating counts or applying project visibility. Qew
+   requests `--all` only with Show completed in workstream mode.
    Qew's toolbar and `/` now open a multi-project checkbox picker through
    `renderWizardModal`, reusing `.mgmt-row` selection and native checkboxes.
    The `modal-project-filter` variant scopes checkbox/label layout overrides to

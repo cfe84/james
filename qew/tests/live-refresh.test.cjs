@@ -1815,7 +1815,7 @@ test('dashboard falls back only when the server does not support the workstream 
     const rendered = [];
     const errors = [];
     const context = vm.createContext({
-      dashboardLegacy: false, dashboardRefresh: null, projectFilter: '',
+      dashboardLegacy: false, dashboardRefresh: null, dashShowCompleted: false, projectFilter: '',
       lastSessionStates: {}, lastDashboardData: null,
       document: { getElementById: () => ({ style: {} }) },
       apiCall: async (verb, noun, args) => {
@@ -1827,7 +1827,7 @@ test('dashboard falls back only when the server does not support the workstream 
     });
     vm.runInContext(app.slice(app.indexOf('  function loadDashboard()'), app.indexOf('  function showDashboardError(')), context);
     await context.loadDashboard();
-    assert.ok(calls[0].includes('--view=workstreams'));
+    assert.deepEqual(calls[0], ['--view=workstreams']);
     if (message.includes('-view')) {
       assert.equal(calls.length, 2);
       assert.ok(!calls[1].some(arg => arg.includes('--view')));
@@ -1840,6 +1840,31 @@ test('dashboard falls back only when the server does not support the workstream 
       assert.deepEqual(errors, [message]);
     }
   }
+});
+
+test('show completed reloads the dashboard projection and discards a superseded response', async () => {
+  const calls = [], rendered = [];
+  let finishFirst;
+  const context = vm.createContext({
+    dashboardLegacy: false, dashboardRefresh: null, dashShowCompleted: false,
+    document: { getElementById: () => ({ style: {} }) },
+    apiCall: async (_verb, _noun, args) => {
+      calls.push(Array.from(args));
+      if (calls.length === 1) await new Promise(resolve => { finishFirst = resolve; });
+      return { status: 'ok', data: { rows: [Array.from(args)] } };
+    },
+    renderDashboard: data => rendered.push(data.rows[0]),
+    showDashboardError: error => assert.fail(error),
+    setConnectionState() {}, clearBackendRecovery() {}, scheduleBackendRecovery() {},
+  });
+  vm.runInContext(app.slice(app.indexOf('  function loadDashboard()'), app.indexOf('  function showDashboardError(')), context);
+  const initial = context.loadDashboard();
+  context.dashShowCompleted = true;
+  assert.equal(context.loadDashboard(), initial);
+  finishFirst();
+  await initial;
+  assert.deepEqual(calls, [['--view=workstreams'], ['--view=workstreams', '--all']]);
+  assert.deepEqual(rendered, [['--view=workstreams', '--all']]);
 });
 
 test('model picker refreshes a cold cache and surfaces discovery failures', async () => {

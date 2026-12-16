@@ -403,19 +403,24 @@
 
   function loadDashboard() {
     if (!dashboardRefresh) {
-      dashboardRefresh = refreshDashboard().finally(() => { dashboardRefresh = null; });
+      const showCompleted = dashShowCompleted;
+      dashboardRefresh = refreshDashboard(showCompleted).finally(() => {
+        dashboardRefresh = null;
+        if (showCompleted !== dashShowCompleted) return loadDashboard();
+      });
     }
     return dashboardRefresh;
   }
 
-  async function refreshDashboard() {
+  async function refreshDashboard(showCompleted) {
     try {
-      const args = ['--all'];
-      let resp = await apiCall('dashboard', '', dashboardLegacy ? args : [...args, '--view=workstreams']);
+      let resp = await apiCall('dashboard', '', dashboardLegacy ? ['--all'] :
+        (showCompleted ? ['--view=workstreams', '--all'] : ['--view=workstreams']));
       if (resp.status === 'error' && resp.message === 'flag provided but not defined: -view') {
         dashboardLegacy = true;
-        resp = await apiCall('dashboard', '', args);
+        resp = await apiCall('dashboard', '', ['--all']);
       }
+      if (showCompleted !== dashShowCompleted) return;
       if (resp.status === 'error') {
         showDashboardError(resp.message);
         setConnectionState(false);
@@ -7816,7 +7821,7 @@
   document.getElementById('dash-completed-btn').addEventListener('click', e => {
     dashShowCompleted = !dashShowCompleted;
     e.currentTarget.textContent = dashShowCompleted ? 'Hide completed' : 'Show completed';
-    if (lastDashboardData) renderDashboard(lastDashboardData);
+    loadDashboard();
   });
   document.getElementById('dash-group-project-btn').addEventListener('click', e => {
     dashGroupByProject = !dashGroupByProject;

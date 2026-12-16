@@ -1911,9 +1911,9 @@ unfenced commands too.
 
 ### Qew Omnibar Recency
 
-The Qew dashboard omnibar (`o`) orders sessions by their **last conversation message** (the dashboard's `Last Activity` timestamp), newest first. Session creation time does not affect this ordering. It searches every session in the cached dashboard payload, including completed parents retained for active descendants and completed sessions loaded with Show completed.
+The Qew dashboard omnibar (`o`) orders sessions by their **last conversation message** (the dashboard's `Last Activity` timestamp), newest first. Session creation time does not affect this ordering. It searches every session in the cached dashboard payload, including branches loaded with Show completed.
 
-Qew dashboard expansion arrows disappear when all descendants are completed and hidden. Show completed restores expansion; completed descendants with unresolved attention remain visible and expandable.
+Qew dashboard expansion arrows disappear when no descendants are visible. Show completed restores expansion for hidden branches.
 
 ## Real-Time Agent Activity Streaming
 
@@ -2190,9 +2190,11 @@ conversation is a Back destination only when the child was opened from that
 conversation.
 Search retains matching descendants'
 ancestor context and temporarily reveals collapsed matches; project filters keep
-the same context. Completed ancestors remain visible when they contain live work,
-but completed sessions never contribute to active, unread, running or unavailable
-counts. Unresolved requests still count, including on completed sessions.
+the same context. By default, a completed session hides its descendants from the
+workstream dashboard. **Show completed** (or `--all`) reveals those descendants
+without changing their status. Completed sessions never contribute to active,
+unread, running or unavailable counts. A completed session's own unresolved
+request still counts when that session is visible.
 Missing-parent sessions remain standalone; cycles are broken
 deterministically and flagged rather than losing sessions. Workstreams sort by
 section, latest activity descending, then root ID.

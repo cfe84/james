@@ -152,14 +152,16 @@ func buildWorkstreams(sessions []protocol.DashboardSession, project string, show
 	result := protocol.DashboardResult{Workstreams: []protocol.Workstream{}}
 	for _, root := range children[""] {
 		w := protocol.Workstream{RootSessionID: root}
-		// Keep ancestors of matching/live descendants, including completed bridges.
+		// Keep ancestors of matching descendants unless completion closes the branch.
 		var collect func(string, int, bool) []protocol.DashboardSession
 		collect = func(id string, depth int, parentMatches bool) []protocol.DashboardSession {
 			s := byID[id]
 			matches := parentMatches || project == "" || s.Project == project
 			descendants := []protocol.DashboardSession{}
-			for _, child := range children[id] {
-				descendants = append(descendants, collect(child, depth+1, matches)...)
+			if showAll || !s.Completed {
+				for _, child := range children[id] {
+					descendants = append(descendants, collect(child, depth+1, matches)...)
+				}
 			}
 			if len(descendants) == 0 && (!matches || (s.Completed && !s.Attention.Active() && !showAll)) {
 				return nil
