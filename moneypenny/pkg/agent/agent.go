@@ -548,11 +548,13 @@ func (r *Runner) Run(ctx context.Context, params RunParams) (*Result, error) {
 	}
 
 	stderrBuf := newBoundedBuffer(maxCapturedStderrBytes)
+	cmd.Stderr = stderrBuf
 	if params.Agent == "opencode" {
-		cmd.Stderr = stderrBuf
 		r.vlog.Printf("exec: opencode session=%s resume=%t stdin_bytes=%d", params.SessionID, params.Resume && params.AgentSessionID != "", len(inv.stdin))
 	} else {
-		cmd.Stderr = io.MultiWriter(os.Stderr, stderrBuf)
+		if params.Agent != "copilot" {
+			cmd.Stderr = io.MultiWriter(os.Stderr, stderrBuf)
+		}
 
 		if inv.stdin != "" {
 			r.vlog.Printf("exec: %s %s (prompt via stdin, %d bytes) extraEnv=%v", agentPath, strings.Join(inv.args, " "), len(inv.stdin), inv.env)
@@ -1143,7 +1145,7 @@ func (r *Runner) runCopilotStreaming(cmd *exec.Cmd, buf *activityBuffer, session
 	}
 
 	var resultText string
-	var lastRawEvent string
+	var failureCategory string
 	var receivedResult bool
 	var completionSummary string
 	// Copilot normally sends reply text in assistant.message events.
@@ -1193,11 +1195,9 @@ func (r *Runner) runCopilotStreaming(cmd *exec.Cmd, buf *activityBuffer, session
 		if line == "" {
 			continue
 		}
-		lastRawEvent = line
-
 		var event map[string]any
 		if err := json.Unmarshal([]byte(line), &event); err != nil {
-			r.vlog.Printf("copilot stream: unparseable line: %s", truncStr(line, 200))
+			r.vlog.Printf("copilot stream: unparseable line (%d bytes)", len(line))
 			continue
 		}
 
@@ -1302,9 +1302,14 @@ func (r *Runner) runCopilotStreaming(cmd *exec.Cmd, buf *activityBuffer, session
 
 		case "user.message":
 			completionSummary = ""
+			failureCategory = ""
+
+		case "session.error":
+			if category := copilotSessionError(data); category != "" {
+				failureCategory = category
+			}
 
 		case "result":
-			r.vlog.Printf("copilot stream: result event: %s", truncStr(line, 500))
 			receivedResult = true
 
 		case "assistant.reasoning":
@@ -1446,14 +1451,20 @@ func (r *Runner) runCopilotStreaming(cmd *exec.Cmd, buf *activityBuffer, session
 		// its answer prevents a successful agent response from being replaced by
 		// a misleading generic execution failure. An incomplete stream, empty
 		// answer, or scanner failure remains an error.
-		if receivedResult && strings.TrimSpace(resultText) != "" && scanErr == nil {
+		if failureCategory == "" {
+			failureCategory = classifyCopilotFailure("", stderrBuf.String())
+		}
+		if receivedResult && resultText != "" && scanErr == nil && failureCategory == "" {
 			r.vlog.Printf("copilot stream completed with reply despite process exit: %v", err)
 			return &Result{Text: strings.TrimSpace(resultText)}, nil
 		}
-		return nil, fmtAgentErrorFull(err, stderrBuf, resultText, lastRawEvent)
+		return nil, &CopilotFailure{Cause: err, Category: failureCategory}
 	}
 	if scanErr != nil {
-		return nil, fmtAgentErrorFull(fmt.Errorf("reading copilot stream: %w", scanErr), stderrBuf, resultText, lastRawEvent)
+		return nil, fmt.Errorf("reading copilot stream: %w", scanErr)
+	}
+	if failureCategory != "" && resultText == "" && completionSummary == "" {
+		return nil, &CopilotFailure{Cause: errors.New("Copilot reported a session error"), Category: failureCategory}
 	}
 	if resultText == "" {
 		resultText = completionSummary

@@ -1140,6 +1140,10 @@ func isSessionNotFoundErr(err error) bool {
 	if errors.As(err, &openCodeErr) {
 		return openCodeErr.Category == "session_not_found"
 	}
+	var copilotErr *agent.CopilotFailure
+	if errors.As(err, &copilotErr) {
+		return copilotErr.Category == agent.CopilotSessionMissing
+	}
 	s := err.Error()
 	for _, needle := range []string{
 		"No conversation found with session ID",

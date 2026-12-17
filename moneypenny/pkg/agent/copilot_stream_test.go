@@ -2,6 +2,7 @@ package agent
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -197,6 +198,37 @@ func TestCopilotStreamingPhaseNoFinalAnswer(t *testing.T) {
 	}
 	if !gotCommentary {
 		t.Errorf("expected commentary persisted as agent_text, got %v", persisted)
+	}
+}
+
+func TestCopilotStreamingClassifiesExecutionFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name, events, stderr, category string
+		exitCode                       int
+	}{
+		{"structured lock", `{"type":"session.error","data":{"errorType":"SessionInUseError","message":"private payload"}}`, "Please log in", CopilotSessionInUse, 1},
+		{"sign-in from stderr", `{"type":"result","data":{"exitCode":1}}`, "Error: Not logged in. Please run /login. private payload", CopilotAuthentication, 1},
+		{"structured sign-in without nonzero exit", `{"type":"session.error","data":{"error":{"code":"not_authenticated","message":"private payload"}}}`, "", CopilotAuthentication, 0},
+		{"lost session", "", "No conversation found with session ID private payload", CopilotSessionMissing, 1},
+		{"unknown", `{"type":"result","data":{"output":"private payload"}}`, "private payload", "", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var stderr bytes.Buffer
+			stderr.WriteString(tc.stderr)
+			r := newTestRunner(func(string, string, string) {})
+			_, err := r.runCopilotStreaming(fakeCopilotExitCmd(t, tc.events, tc.exitCode), newActivityBuffer(30), "session", &stderr, true)
+			var failure *CopilotFailure
+			if !errors.As(err, &failure) || failure.Category != tc.category {
+				t.Fatalf("unexpected failure category: %v", err)
+			}
+			if strings.Contains(err.Error(), "private payload") {
+				t.Fatal("failure leaked raw Copilot content")
+			}
+			var exitErr *exec.ExitError
+			if tc.exitCode != 0 && (!errors.As(err, &exitErr) || exitErr.ExitCode() != tc.exitCode) {
+				t.Fatalf("lost process exit code: %v", err)
+			}
+		})
 	}
 }
 

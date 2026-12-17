@@ -46,6 +46,32 @@ func TestRunAgentLogsSafeFailureSummaryWithoutVerboseLogging(t *testing.T) {
 	}
 }
 
+func TestCopilotFailurePublishesActionableNoteAndAttention(t *testing.T) {
+	for _, tc := range []struct{ category, title, advice string }{
+		{agent.CopilotAuthentication, "Copilot sign-in required", "OS account that runs Moneypenny"},
+		{agent.CopilotSessionInUse, "Copilot session already open", "Don't delete the session lock"},
+		{"", "Agent failed\n", "daemon diagnostics"},
+	} {
+		t.Run(tc.title, func(t *testing.T) {
+			h, s, sessionID := newOperationRepairHandler(t)
+			h.runAgentFunc = func(context.Context, agent.RunParams) (*agent.Result, error) {
+				return nil, &agent.CopilotFailure{Cause: errors.New("exit status 1"), Category: tc.category}
+			}
+			h.runAgent(sessionID, agent.RunParams{SessionID: sessionID, Agent: "copilot"})
+			turns, err := s.GetConversation(sessionID)
+			if err != nil || len(turns) != 1 || turns[0].Role != "system" ||
+				!strings.Contains(turns[0].Content, tc.title) || !strings.Contains(turns[0].Content, tc.advice) {
+				t.Fatalf("missing actionable failure note: %v, %v", turns, err)
+			}
+			session, err := s.GetSession(sessionID)
+			if err != nil || session.Attention == nil || session.Attention.Kind != "failed" ||
+				session.Attention.Reason != turns[0].Content {
+				t.Fatalf("failure note did not reach attention: %+v, %v", session, err)
+			}
+		})
+	}
+}
+
 func TestSuccessfulRunPublishesResultWithoutUrgentAttention(t *testing.T) {
 	for _, tc := range []struct {
 		name, text string

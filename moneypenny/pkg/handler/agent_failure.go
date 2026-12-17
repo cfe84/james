@@ -53,6 +53,18 @@ func agentFailureMessage(params agent.RunParams, err error) string {
 		}
 	}
 
+	var copilotFailure *agent.CopilotFailure
+	if errors.As(err, &copilotFailure) {
+		switch copilotFailure.Category {
+		case agent.CopilotAuthentication:
+			title = "Agent failed: Copilot sign-in required"
+			action = "Sign in to Copilot on the Moneypenny host using the OS account that runs Moneypenny, then retry."
+		case agent.CopilotSessionInUse:
+			title = "Agent failed: Copilot session already open"
+			action = "Close the native Copilot session or wait for its other run to finish, then retry. If it isn't open, check for a leftover Copilot process on the Moneypenny host. Don't delete the session lock."
+		}
+	}
+
 	details := []string{title}
 	if params.Agent != "" {
 		details = append(details, "Agent: "+params.Agent)
