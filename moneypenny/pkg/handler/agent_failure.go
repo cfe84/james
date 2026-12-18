@@ -58,7 +58,7 @@ func agentFailureMessage(params agent.RunParams, err error) string {
 		switch copilotFailure.Category {
 		case agent.CopilotAuthentication:
 			title = "Agent failed: Copilot sign-in required"
-			action = "Sign in to Copilot on the Moneypenny host using the OS account that runs Moneypenny, then retry."
+			action = "Run /login in Copilot on the Moneypenny host using the OS account that runs Moneypenny. Exit native Copilot, then retry in James."
 		case agent.CopilotSessionInUse:
 			title = "Agent failed: Copilot session already open"
 			action = "Close the native Copilot session or wait for its other run to finish, then retry. If it isn't open, check for a leftover Copilot process on the Moneypenny host. Don't delete the session lock."

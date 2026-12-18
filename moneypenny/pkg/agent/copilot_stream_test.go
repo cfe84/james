@@ -208,9 +208,11 @@ func TestCopilotStreamingClassifiesExecutionFailure(t *testing.T) {
 	}{
 		{"structured lock", `{"type":"session.error","data":{"errorType":"SessionInUseError","message":"private payload"}}`, "Please log in", CopilotSessionInUse, 1},
 		{"sign-in from stderr", `{"type":"result","data":{"exitCode":1}}`, "Error: Not logged in. Please run /login. private payload", CopilotAuthentication, 1},
+		{"rejected token on stderr", "", "GitHub returned: Bad credentials\nprivate payload", CopilotAuthentication, 1},
+		{"rejected token on stdout", "Authentication token found but could not be validated.\nprivate payload", "", CopilotAuthentication, 1},
 		{"structured sign-in without nonzero exit", `{"type":"session.error","data":{"error":{"code":"not_authenticated","message":"private payload"}}}`, "", CopilotAuthentication, 0},
 		{"lost session", "", "No conversation found with session ID private payload", CopilotSessionMissing, 1},
-		{"unknown", `{"type":"result","data":{"output":"private payload"}}`, "private payload", "", 1},
+		{"unknown", `{"type":"result","data":{"output":"GitHub returned: Bad credentials"}}`, "private payload", "", 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var stderr bytes.Buffer

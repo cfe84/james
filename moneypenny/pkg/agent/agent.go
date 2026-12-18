@@ -1146,6 +1146,7 @@ func (r *Runner) runCopilotStreaming(cmd *exec.Cmd, buf *activityBuffer, session
 
 	var resultText string
 	var failureCategory string
+	var stdoutTokenRejected bool
 	var receivedResult bool
 	var completionSummary string
 	// Copilot normally sends reply text in assistant.message events.
@@ -1197,6 +1198,7 @@ func (r *Runner) runCopilotStreaming(cmd *exec.Cmd, buf *activityBuffer, session
 		}
 		var event map[string]any
 		if err := json.Unmarshal([]byte(line), &event); err != nil {
+			stdoutTokenRejected = stdoutTokenRejected || isCopilotTokenRejection(strings.ToLower(line))
 			r.vlog.Printf("copilot stream: unparseable line (%d bytes)", len(line))
 			continue
 		}
@@ -1453,6 +1455,9 @@ func (r *Runner) runCopilotStreaming(cmd *exec.Cmd, buf *activityBuffer, session
 		// answer, or scanner failure remains an error.
 		if failureCategory == "" {
 			failureCategory = classifyCopilotFailure("", stderrBuf.String())
+		}
+		if failureCategory == "" && stdoutTokenRejected {
+			failureCategory = CopilotAuthentication
 		}
 		if receivedResult && resultText != "" && scanErr == nil && failureCategory == "" {
 			r.vlog.Printf("copilot stream completed with reply despite process exit: %v", err)

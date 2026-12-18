@@ -219,8 +219,9 @@ Moneypenny is a client deployed on each host, which handles agent sessions. It i
   HTTP 401, and advice to check provider credentials or select another provider).
   Rate-limit notes identify provider throttling and show the suggested wait
   when OpenCode includes a valid retry header.
-  Copilot sign-in and session-in-use failures give host-side recovery steps in
-  the same conversation note and failure attention used by Qew and the Hem TUI.
+  Copilot sign-in failures (including rejected tokens) and session-in-use failures
+  give host-side recovery steps in the conversation note and failure attention
+  used by Qew and the Hem TUI.
   Unknown errors remain explicit generic failures; raw exception/provider
   messages and stderr are never copied into the note. Only an actual
   memory-instruction preparation failure is labeled memory preparation,

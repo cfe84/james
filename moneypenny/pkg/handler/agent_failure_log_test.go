@@ -48,7 +48,7 @@ func TestRunAgentLogsSafeFailureSummaryWithoutVerboseLogging(t *testing.T) {
 
 func TestCopilotFailurePublishesActionableNoteAndAttention(t *testing.T) {
 	for _, tc := range []struct{ category, title, advice string }{
-		{agent.CopilotAuthentication, "Copilot sign-in required", "OS account that runs Moneypenny"},
+		{agent.CopilotAuthentication, "Copilot sign-in required", "Run /login in Copilot on the Moneypenny host using the OS account that runs Moneypenny"},
 		{agent.CopilotSessionInUse, "Copilot session already open", "Don't delete the session lock"},
 		{"", "Agent failed\n", "daemon diagnostics"},
 	} {

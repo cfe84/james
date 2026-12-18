@@ -2129,7 +2129,9 @@ recovery without parsing the provider's raw message from logs. OpenCode stderr
 is bounded and captured without forwarding to daemon stderr; its command
 arguments and malformed event lines are likewise omitted from verbose logs.
 Copilot classifies known sign-in and session lock failures from `session.error`
-events or bounded stderr on a failed process exit. Only the category and
+events or bounded stderr on a failed process exit. On a failed exit it also
+recognizes the plain-text token rejection banner on stdout, outside JSON events.
+Only the category and
 process error cross the runner boundary; the existing failure note and
 attention record carry the same actionable text to both operator clients.
 For rate limits, the existing conversation system note can also show a retry

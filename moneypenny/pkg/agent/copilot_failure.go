@@ -40,13 +40,18 @@ func classifyCopilotFailure(code, message string) string {
 	case strings.Contains(text, "notloggedinerror"), strings.Contains(text, "not logged in"),
 		strings.Contains(text, "not authenticated"), strings.Contains(text, "please log in"),
 		strings.Contains(text, "please sign in"), strings.Contains(text, "login required"),
-		strings.Contains(text, "authenticate with /login"):
+		strings.Contains(text, "authenticate with /login"), isCopilotTokenRejection(text):
 		return CopilotAuthentication
 	case strings.Contains(text, "no conversation found with session id"),
 		strings.Contains(text, "no session, task, or name matched"), strings.Contains(text, "session not found"):
 		return CopilotSessionMissing
 	}
 	return ""
+}
+
+func isCopilotTokenRejection(lowerText string) bool {
+	return strings.Contains(lowerText, "authentication token found but could not be validated") ||
+		strings.Contains(lowerText, "github returned: bad credentials")
 }
 
 func copilotSessionError(data map[string]any) string {
